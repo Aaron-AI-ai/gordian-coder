@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { checkDaemon } from "../daemon-check";
+import { fillTemplate } from "./fixtures";
 
 const SERVICE_FILE = "d-daemon/src/main/java/x/daemon/service/SONAS003Service.java";
 const IN_FILE = "d-daemon/src/main/java/x/daemon/model/vo/SONAS003In.java";
@@ -179,21 +180,6 @@ describe("daemon VO", () => {
 });
 
 describe("shipped templates", () => {
-  const fs = require("node:fs") as typeof import("node:fs");
-  const dir = `${import.meta.dir}/../../../../assets/fico-ai/skills/f-pb-fixed-daemon-code/templates`;
-  const fill = (name: string) =>
-    fs
-      .readFileSync(`${dir}/${name}`, "utf-8")
-      .replaceAll("{PackagePath}", "x.daemon")
-      .replaceAll("{ServiceId}{FieldName}", "SONAS003Item")
-      .replaceAll("{ServiceId}", "SONAS003")
-      .replaceAll("{JavaType}", "String")
-      .replaceAll("{PadType}", "RIGHT")
-      .replaceAll("{PadChar}", " ")
-      .replace(/\{(FieldName)\}/g, () => `f${Math.random().toString(36).slice(2, 8)}`)
-      .replace(/\{(Length|Size|InBytes|OutBytes)\}/g, "1")
-      .replace(/\{\w+\}/g, "x");
-
   test.each([
     ["DaemonServiceTemplate.java", "service/SONAS003Service.java"],
     ["DaemonVoInTemplate.java", "model/vo/SONAS003In.java"],
@@ -201,6 +187,6 @@ describe("shipped templates", () => {
     ["DaemonVoInNestedTemplate.java", "model/vo/SONAS003In.java"],
     ["DaemonVoOutNestedTemplate.java", "model/vo/SONAS003Out.java"],
   ])("%s filled in passes", (template, file) => {
-    expect(checkDaemon(`d/${file}`, fill(template), "SONAS003").problems).toEqual([]);
+    expect(checkDaemon(`d/${file}`, fillTemplate(template), "SONAS003").problems).toEqual([]);
   });
 });

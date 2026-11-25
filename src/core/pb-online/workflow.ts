@@ -44,7 +44,7 @@ export interface Stage {
 }
 
 // `task` is blocked everywhere: a subagent's writes would escape this session's gate.
-const WRITES = ["edit", "write", "apply_patch", "multiedit", "patch", "task"];
+export const WRITES = ["edit", "write", "apply_patch", "multiedit", "patch", "task"];
 
 export const STAGES: Record<StageId, Stage> = {
   plan: {
@@ -227,12 +227,12 @@ export function renderStageGuide(stageId: StageId): string {
   return lines.join("\n");
 }
 
-function toRelative(cwd: string, file: string): string {
+export function toRelative(cwd: string, file: string): string {
   return path.relative(cwd, path.resolve(cwd, file)).split(path.sep).join("/");
 }
 
 /** The files a write-capable call is about to touch. */
-function targetsOf(tool: string, args: Record<string, unknown>): string[] {
+export function targetsOf(tool: string, args: Record<string, unknown>): string[] {
   if (typeof args.filePath === "string") return [args.filePath];
   if (tool === "apply_patch" && typeof args.patchText === "string") {
     return [...args.patchText.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)].map((m) => m[1]!.trim());
@@ -400,7 +400,7 @@ const PLACEHOLDER =
   /\{(?:PackagePath|CurrentDate|AuthorName|ServiceId|serviceId|ServiceKoreanName|ServiceDescription|ChangeDescription|Collection|DependencyType|dependencyName|ResponseMessageCode|FieldName|Description|Length|PadType|PadChar|Size)\}/g;
 
 /** `target` may be a path, a file name or a bare class name. */
-function matchesPath(cwd: string, wanted: string, file: string): boolean {
+export function matchesPath(cwd: string, wanted: string, file: string): boolean {
   let want = wanted.trim().replace(/\\/g, "/");
   if (path.isAbsolute(want)) want = toRelative(cwd, want);
   want = want.replace(/^\.\//, "");
@@ -420,7 +420,7 @@ function inPlan(session: PbSession, file: string): boolean {
 // ponytail: an mtime+size scan of the project around each bash call; fine for a few thousand files.
 const SNAPSHOT_SKIP = new Set([".git", ".gradle", ".idea", ".fico", ".opencode", "build", "out", "bin", "target", "node_modules", "logs"]);
 
-function snapshotFiles(cwd: string): Map<string, string> {
+export function snapshotFiles(cwd: string): Map<string, string> {
   const files = new Map<string, string>();
   const walk = (dir: string, prefix: string): void => {
     let entries: fs.Dirent[];
