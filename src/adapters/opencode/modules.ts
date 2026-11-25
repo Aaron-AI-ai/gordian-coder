@@ -11,6 +11,7 @@ import type { tool } from "@opencode-ai/plugin";
 import { createReviewModule } from "./review";
 import { createLogModule } from "./log";
 import { createPbOnlineModule } from "./pb-online";
+import { createPbDaemonModule } from "./pb-daemon";
 import { createFUnitTestModule } from "./f-unit-test";
 import { createFUnittestAnalysisModule } from "./f-unittest-analysis";
 
@@ -50,6 +51,7 @@ const factories: Array<(input: PluginInput) => OpenCodeModule> = [
   createReviewModule,
   createLogModule,
   createPbOnlineModule,
+  createPbDaemonModule,
   createFUnitTestModule,
   createFUnittestAnalysisModule,
 ];
