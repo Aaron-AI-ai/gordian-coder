@@ -128,6 +128,23 @@ describe("plan gate", () => {
     expect(out).toContain("already exist");
   });
 
+  test("bare file names or paths outside the module layout are refused", () => {
+    expect(submit({ ...INPUTS, files: ["SONAS003In.java", "SONAS003Out.java", "SONAS003Service.java"] })).toContain("model/vo/");
+    expect(submit({ ...INPUTS, files: [IN, OUT, "../x/service/SONAS003Service.java"] })).toContain("inside the project");
+    expect(getSession(SID)!.plan).toBeUndefined();
+  });
+
+  test("execute writes only the exact planned path, not an existing same-named file deeper in the tree", () => {
+    fs.mkdirSync(path.join(cwd, BASE, "service"), { recursive: true });
+    fs.writeFileSync(path.join(cwd, SERVICE), "existing");
+    submit({ ...INPUTS, files: ["model/vo/SONAS003In.java", "model/vo/SONAS003Out.java", "service/SONAS003Service.java"] });
+    noteUserMessage(SID, Date.now() + 1);
+    done({ stage: "plan", user_approved: true });
+    expect(writeFile(SERVICE, "x")).toContain("not in the approved plan");
+    expect(fs.readFileSync(path.join(cwd, SERVICE), "utf-8")).toBe("existing");
+    expect(writeFile("./service\\SONAS003Service.java", "x")).toBeNull();
+  });
+
   test("a complete plan with new files is recorded", () => {
     expect(submit(INPUTS)).toContain("Plan recorded");
     expect(getSession(SID)!.plan).toBe("the plan");

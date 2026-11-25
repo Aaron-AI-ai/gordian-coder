@@ -19,7 +19,6 @@ import {
   type Stage,
   WRITES,
   isFailedResource,
-  matchesPath,
   normalizeUri,
   snapshotFiles,
   specIoGap,
@@ -192,11 +191,12 @@ export function renderStageGuide(stageId: DaemonStageId): string {
   return lines.join("\n");
 }
 
-const inPlan = (session: DaemonSession, file: string): boolean =>
-  (session.inputs?.files ?? []).some((planned) => matchesPath(session.cwd, planned, file));
-
 /** Project-relative, forward slashes, whatever form the model wrote the path in. */
 const normalizePath = (cwd: string, file: string): string => toRelative(cwd, file.replace(/\\/g, "/"));
+
+// Exact match, not online's suffix match: a short plan path must not unlock an existing file deeper in the tree.
+const inPlan = (session: DaemonSession, file: string): boolean =>
+  (session.inputs?.files ?? []).includes(normalizePath(session.cwd, file));
 
 export function gateTool(sessionId: string, tool: string, args: Record<string, unknown>): string | null {
   const session = sessions.get(sessionId);
@@ -212,7 +212,7 @@ export function gateTool(sessionId: string, tool: string, args: Record<string, u
     return `${COMMAND_NAME}: apply_patch may not delete or move files.`;
   }
   if (session.stage === "execute" && WRITES.includes(tool)) {
-    const unplanned = targetsOf(tool, args).map((f) => toRelative(session.cwd, f)).filter((f) => !inPlan(session, f));
+    const unplanned = targetsOf(tool, args).map((f) => normalizePath(session.cwd, f)).filter((f) => !inPlan(session, f));
     if (unplanned.length > 0) {
       return `${COMMAND_NAME}: ${unplanned.join(", ")} is not in the approved plan. Write only the planned files: ${(session.inputs?.files ?? []).join(", ")}. If another file is really needed, say so in the report.`;
     }
@@ -235,7 +235,7 @@ export function noteToolResult(
     return;
   }
   if (WRITES.includes(tool)) {
-    for (const file of targetsOf(tool, args)) session.touched.add(toRelative(session.cwd, file));
+    for (const file of targetsOf(tool, args)) session.touched.add(normalizePath(session.cwd, file));
     return;
   }
   if (tool !== "read_mcp_resource") return;
@@ -295,16 +295,18 @@ function submitPlan(session: DaemonSession, input: DaemonStageInput): string {
   }
 
   const files = cleanFiles(inputs.files).map((f) => normalizePath(session.cwd, f));
-  const names = [`${id}In.java`, `${id}Out.java`, `${id}Service.java`];
-  if (!names.every((name) => files.some((f) => f === name || f.endsWith(`/${name}`)))) {
-    return `Rejected: files must include ${names[0]}, ${names[1]} and ${names[2]}. Both VOs are always generated; never use Void.`;
+  const outside = files.filter((f) => f === ".." || f.startsWith("../") || path.isAbsolute(f));
+  if (outside.length > 0) return `Rejected: every file must be inside the project: ${outside.join(", ")}.`;
+  const layout = [`model/vo/${id}In.java`, `model/vo/${id}Out.java`, `service/${id}Service.java`];
+  if (!layout.every((want) => files.some((f) => f === want || f.endsWith(`/${want}`)))) {
+    return `Rejected: files must include the daemon module's ${layout.join(", ")} (full project-relative paths). Both VOs are always generated; never use Void.`;
   }
   const existing = files.filter((f) => fs.existsSync(path.resolve(session.cwd, f)));
   if (existing.length > 0) {
     return `Rejected: these files already exist: ${existing.join(", ")}. Tell the user which files exist and STOP; this command only creates new files. END YOUR TURN.`;
   }
 
-  session.inputs = { ...inputs, files: cleanFiles(inputs.files) };
+  session.inputs = { ...inputs, files };
   session.plan = input.note;
   session.planAt = Date.now();
   session.userRepliedAt = undefined;
