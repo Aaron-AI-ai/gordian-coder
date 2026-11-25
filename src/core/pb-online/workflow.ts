@@ -54,7 +54,7 @@ export const STAGES: Record<StageId, Stage> = {
       `Load the \`${SKILL_NAME}\` skill with the skill tool. If the skill or the ${MCP_SERVER} server is missing, STOP and tell the user to run \`gdc fico-check\`; never invent the API spec.`,
       "Read the skill's `docs/` rules and its `rules/` directory. `rules/online-project-context.md` is an EXAMPLE project: take the real package, URL prefix and paths from this project.",
       "Extract the Program ID, target Controller and comment description from the request.",
-      "Fetch the API spec as the skill describes, replacing every placeholder in the URI with a real value. If the program or its group cannot be found, ask the user and END YOUR TURN.",
+      "Fetch the API spec as the skill describes, replacing every placeholder in the URI with a real value. If the program or its group cannot be found, ask the user and END YOUR TURN. If the spec has no input or output fields, tell the user to register them in FICO Admin first and END YOUR TURN.",
       "Find the module ending in `-online`, derive `{online_base_path}`, and list the `{qry|upd}/controller`, `service` and `model/vo` directories. Decide per file whether to add to an existing file or create a new one.",
       `Call ${STAGE_TOOL} with stage "plan", the plan as \`note\` (each target file, new or modified), and \`inputs\` with every required field (program_id, group_name, target_controller, method_name, package_path, and files: the list of every file to create or modify). If the plugin rejects it for a missing field you cannot determine, ask the user and END YOUR TURN. Write the plan for the user in your reply before this call; once it is accepted, END YOUR TURN. Any further tool call while the plan waits is refused, and repeated calls stop the turn.`,
       `After the user approves, call ${STAGE_TOOL} with stage "plan" and user_approved=true. If they ask for changes, submit a new \`note\` and ask again.`,
@@ -150,6 +150,8 @@ export interface PbSession {
   unchecked: string[];
   /** fico-mcp resources this session really requested. */
   fetched: Set<string>;
+  /** Fetched specs with no input or output fields: normalized URI → the missing messages. */
+  emptyIo: Map<string, string[]>;
   inputs?: PlanInputs;
   plan?: string;
   planAt?: number;
@@ -182,6 +184,7 @@ export function startSession(sessionId: string, request: string, cwd: string): P
     outOfPlan: new Set(),
     unchecked: [],
     fetched: new Set(),
+    emptyIo: new Map(),
     rework: 0,
     awaitingCalls: 0,
     verification: "pending",
@@ -268,19 +271,48 @@ export function gateTool(sessionId: string, tool: string, args: Record<string, u
   return null;
 }
 
-/** fico-mcp reports API failures as a JSON body with an `error` key, not as a tool error. */
-export function isFailedResource(output: string): boolean {
-  if (output.startsWith("Failed to read MCP resource")) return true;
+/** The single JSON body after the `Resource:`/`MIME:` header, or undefined. */
+function jsonBody(output: string): Record<string, unknown> | undefined {
   const start = output.indexOf("{");
-  if (start < 0) return false;
+  if (start < 0) return undefined;
   try {
-    const parsed = JSON.parse(output.slice(start)) as Record<string, unknown> | null;
-    return parsed !== null && typeof parsed === "object" && parsed.error != null && parsed.error !== false;
+    const parsed: unknown = JSON.parse(output.slice(start));
+    return parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>) : undefined;
   } catch {
-    // Not one JSON body (several contents, or trailing text): any non-null error key fails it.
-    return /"error"\s*:\s*(?!null\b|false\b)/.test(output);
+    return undefined;
   }
 }
+
+/** fico-mcp reports API failures as a JSON body with an `error` key or `success: false`, not as a tool error. */
+export function isFailedResource(output: string): boolean {
+  if (output.startsWith("Failed to read MCP resource")) return true;
+  if (output.indexOf("{") < 0) return false;
+  const body = jsonBody(output);
+  // Not one JSON body (several contents, or trailing text): any non-null error key fails it.
+  if (!body) return /"error"\s*:\s*(?!null\b|false\b)/.test(output);
+  return (body.error != null && body.error !== false) || body.success === false;
+}
+
+/**
+ * Which messages a fetched program-detail spec has no fields for. null when the body is not
+ * a `{ data: {...} }` spec, so an unknown shape is never blocked.
+ */
+export function specIoGap(output: string): Array<"입력" | "출력"> | null {
+  const data = jsonBody(output)?.data;
+  if (data === null || typeof data !== "object" || Array.isArray(data)) return null;
+  const empty = (message: unknown): boolean => {
+    const fields = (message as { fields?: unknown } | null | undefined)?.fields;
+    return !Array.isArray(fields) || fields.length === 0;
+  };
+  const d = data as Record<string, unknown>;
+  const gap: Array<"입력" | "출력"> = [];
+  if (empty(d.inputMessage)) gap.push("입력");
+  if (empty(d.outputMessage)) gap.push("출력");
+  return gap;
+}
+
+export const EMPTY_IO_MESSAGE = (programId: string, missing: string[]): string =>
+  `Rejected: FICO Admin(WebAdmin)에 ${programId}의 ${missing.join("/")} 전문 정보가 등록되어 있지 않습니다. Tell the user to register the input/output message fields in FICO Admin first, then run the command again. END YOUR TURN. Do not generate code.`;
 
 /** Only a spec that really came back counts as fetched; a 401 or 404 must not unlock the plan. */
 export function noteToolResult(
@@ -306,7 +338,14 @@ export function noteToolResult(
   }
   if (tool !== "read_mcp_resource") return;
   if (metadata.server !== MCP_SERVER || typeof metadata.uri !== "string" || isFailedResource(output)) return;
-  session.fetched.add(normalizeUri(metadata.uri));
+  const uri = normalizeUri(metadata.uri);
+  const gap = specIoGap(output);
+  if (gap && gap.length > 0) {
+    session.emptyIo.set(uri, gap);
+    return;
+  }
+  session.emptyIo.delete(uri);
+  session.fetched.add(uri);
 }
 
 export function normalizeUri(uri: string): string {
@@ -344,6 +383,8 @@ function submitPlan(session: PbSession, input: StageInput): string {
   }
   const inputs = input.inputs as PlanInputs;
   const specUri = `fico://program-detail/${inputs.group_name.trim()}/${inputs.program_id.trim()}`;
+  const emptyIo = session.emptyIo.get(specUri);
+  if (emptyIo) return EMPTY_IO_MESSAGE(inputs.program_id.trim(), emptyIo);
   if (!session.fetched.has(specUri)) {
     return `Rejected: the spec was not fetched successfully. Read ${specUri} from ${MCP_SERVER} with read_mcp_resource first. If it returns an error or cannot be found, tell the user the error, ask them to confirm the Program ID and group or run \`gdc fico-check\`, and END YOUR TURN. Never plan without the spec.`;
   }

@@ -13,6 +13,7 @@ import {
   noteToolResult,
   noteUserMessage,
   renderStageGuide,
+  specIoGap,
   startSession,
   takeAbortRequest,
 } from "../workflow";
@@ -170,7 +171,7 @@ describe("review fixes", () => {
   });
 
   test.each([
-    ['{"success": true, "error": null, "data": {}}', true],
+    ['{"success": true, "error": null, "data": {"inputMessage": {"fields": [{}]}, "outputMessage": {"fields": [{}]}}}', true],
     ['{"error": "[401] Unauthorized"}\nsee the logs', false],
   ])("resource output %s counts as fetched: %s", (body, fetched) => {
     noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri: "fico://program-detail/Account/AIAC4444" }, `Resource: x\nMIME: application/json\n${body}`);
@@ -343,6 +344,52 @@ describe("plan required inputs", () => {
   test("complete inputs are recorded and reach the report", () => {
     submit(INPUTS);
     expect(getSession(SID)!.inputs).toEqual(INPUTS);
+  });
+
+  const spec = (data: unknown) => `Resource: x\nMIME: application/json\n${JSON.stringify({ success: true, data })}`;
+  const FIELD = [{ fieldName: "a", length: 1 }];
+
+  test("a spec with no input fields is refused with the FICO Admin message", () => {
+    noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri: "fico://program-detail/Account/AIAC5555" },
+      spec({ inputMessage: { fields: [] }, outputMessage: { fields: FIELD } }));
+    const out = submit({ ...INPUTS, program_id: "AIAC5555" });
+    expect(out).toContain("FICO Admin");
+    expect(out).toContain("입력");
+    expect(out).not.toContain("출력");
+    expect(getSession(SID)!.plan).toBeUndefined();
+  });
+
+  test("a spec missing both messages names both", () => {
+    noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri: "fico://program-detail/Account/AIAC6666" }, spec({ generalInfo: {} }));
+    expect(submit({ ...INPUTS, program_id: "AIAC6666" })).toContain("입력/출력");
+  });
+
+  test("a spec with both messages passes", () => {
+    noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri: "fico://program-detail/Account/AIAC7777" },
+      spec({ inputMessage: { fields: FIELD }, outputMessage: { fields: FIELD } }));
+    submit({ ...INPUTS, program_id: "AIAC7777" });
+    expect(getSession(SID)!.plan).toBe("the plan");
+  });
+
+  test("an empty spec fetched again after registration passes", () => {
+    const uri = "fico://program-detail/Account/AIAC4444";
+    noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri }, spec({ inputMessage: { fields: [] }, outputMessage: { fields: [] } }));
+    noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri }, spec({ inputMessage: { fields: FIELD }, outputMessage: { fields: FIELD } }));
+    submit({ ...INPUTS, program_id: "AIAC4444" });
+    expect(getSession(SID)!.plan).toBe("the plan");
+  });
+
+  test("success:false without an error key is a failed fetch", () => {
+    noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri: "fico://program-detail/Account/AIAC8888" },
+      'Resource: x\nMIME: application/json\n{"success": false, "message": "not found"}');
+    expect(submit({ ...INPUTS, program_id: "AIAC8888" })).toContain("not fetched");
+  });
+
+  test("specIoGap reads only a JSON body with a data object", () => {
+    expect(specIoGap('{"programId":"X"}')).toBeNull();
+    expect(specIoGap("not json")).toBeNull();
+    expect(specIoGap(spec({ inputMessage: { fields: FIELD }, outputMessage: { fields: [] } }))).toEqual(["출력"]);
+    expect(specIoGap(spec({ inputMessage: { fields: FIELD }, outputMessage: { fields: FIELD } }))).toEqual([]);
   });
 });
 

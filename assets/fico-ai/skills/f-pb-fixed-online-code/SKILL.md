@@ -29,6 +29,7 @@ When generating code, follow the workflow below
 
 2. Retrieve the API specification and development metadata from the FICO MCP server using `fico://program-detail/{group_name}/{program_id}`.
    - The MCP rejects the old form `fico://program-detail/{program_id}`; the group name is mandatory.
+   - **If `inputMessage.fields` or `outputMessage.fields` is empty, STOP: tell the user to register the input/output message fields in FICO Admin first (입출력 전문 정보를 FICO Admin에 먼저 등록해 주세요). Never fall back to `Void` or invent fields.**
 
 3. Analyze the MCP results to extract the API path, data format, description, and API spec (input/output). Apply the following mapping rules:
    - `@PostMapping`: Use the extracted API path as the value attribute.
