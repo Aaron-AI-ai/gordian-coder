@@ -193,6 +193,16 @@ describe("execute and verify", () => {
     expect(getSession(SID)!.rework).toBe(1);
   });
 
+  test("verify pass with only the Service written goes back to execute naming both VOs", () => {
+    approvePlan();
+    writeFile(SERVICE, fillTemplate("DaemonServiceTemplate.java"));
+    done({ stage: "execute" });
+    const out = done({ stage: "verify", result: "pass", note: "ok" });
+    expect(out).toContain(`${IN}: file does not exist`);
+    expect(out).toContain(`${OUT}: file does not exist`);
+    expect(getSession(SID)!.stage).toBe("execute");
+  });
+
   test("a placeholder left is overruled", () => {
     reachVerify(fillTemplate("DaemonServiceTemplate.java").replace("// TODO", "// {ServiceId} TODO"));
     expect(done({ stage: "verify", result: "pass", note: "ok" })).toContain("{ServiceId}");

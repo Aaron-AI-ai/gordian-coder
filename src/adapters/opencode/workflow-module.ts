@@ -48,7 +48,8 @@ type WorkflowHooks = Required<Pick<OpenCodeModule, "config" | "commandBefore" | 
 export function workflowHooks<S extends { stage: string }>(
   input: PluginInput,
   wf: StageWorkflow<S>,
-  opts: { keepOnOtherCommand?: boolean } = {},
+  /** keepOnOtherCommand keeps the session across other commands, except those listed in endOn. */
+  opts: { keepOnOtherCommand?: boolean; endOn?: string[] } = {},
 ): WorkflowHooks & { stopIfLooping: (sessionID: string) => void } {
   // `??=` keeps a project/global md command of the same name authoritative.
   const config: NonNullable<Hooks["config"]> = async (cfg) => {
@@ -74,7 +75,7 @@ export function workflowHooks<S extends { stage: string }>(
     }
     if (!wf.getSession(sessionID)) return;
     // Another slash command in the same session leaves this workflow; otherwise its gate would keep refusing.
-    if (!opts.keepOnOtherCommand) wf.endSession(sessionID);
+    if (!opts.keepOnOtherCommand || opts.endOn?.includes(command)) wf.endSession(sessionID);
     // Kept or not, its idle turns belong to the other command now.
     idleState(sessionID).off = true;
   };

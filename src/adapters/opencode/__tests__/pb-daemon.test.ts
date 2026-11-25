@@ -66,22 +66,34 @@ describe("pb-daemon module", () => {
     expect(await mod().tools[KB_TOOL]!.execute({ query: "x" }, { sessionID: SID } as ToolContext)).toContain(`No /${COMMAND_NAME}`);
   });
 
-  test("online and daemon in the same session do not gate each other", async () => {
+  test("starting one PB command ends the other's session, so neither gate blocks the other", async () => {
     const d = mod();
     const o = createPbOnlineModule(input);
+    // Online abandoned in plan (e.g. the spec had no I/O fields), then the daemon command.
     await run(o, online.COMMAND_NAME);
     await run(d, online.COMMAND_NAME);
-    expect(() => d.toolBefore!("write", SID, { filePath: "x" })).not.toThrow();
-
     await run(o, COMMAND_NAME);
     await run(d, COMMAND_NAME);
-    expect(online.getSession(SID)).toBeDefined();
+    expect(online.getSession(SID)).toBeUndefined();
     expect(getSession(SID)!.stage).toBe("plan");
+    expect(() => o.toolBefore!("write", SID, { filePath: "x" })).not.toThrow();
+    const oGuide = { system: [] as string[] };
+    await o.systemTransform!({ sessionID: SID } as never, oGuide);
+    expect(oGuide.system).toEqual([]);
 
-    const dGuide = { system: [] as string[] };
-    await d.systemTransform!({ sessionID: SID } as never, dGuide);
-    expect(dGuide.system.join("\n")).toContain("[f-pb-fixed-daemon-code]");
-    expect(dGuide.system.join("\n")).not.toContain("[f-pb-fixed-online-code]");
+    // And the reverse.
+    await run(o, online.COMMAND_NAME);
+    await run(d, online.COMMAND_NAME);
+    expect(getSession(SID)).toBeUndefined();
+    expect(online.getSession(SID)!.stage).toBe("plan");
+    expect(() => d.toolBefore!("write", SID, { filePath: "x" })).not.toThrow();
+  });
+
+  test("other commands still leave the session running", async () => {
+    const d = mod();
+    await run(d, COMMAND_NAME);
+    await run(d, "f-review");
+    expect(getSession(SID)!.stage).toBe("plan");
   });
 
   test("createModules includes the daemon module", () => {

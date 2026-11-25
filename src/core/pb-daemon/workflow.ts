@@ -320,7 +320,8 @@ const PLACEHOLDER =
 function findFileProblems(session: DaemonSession): string[] {
   const problems: string[] = [];
   const id = session.inputs?.program_id.trim() ?? "";
-  for (const file of session.touched) {
+  // Every planned file, not only the touched ones: a Service without its VOs does not compile.
+  for (const file of session.inputs?.files ?? []) {
     const abs = path.resolve(session.cwd, file);
     if (!fs.existsSync(abs)) {
       problems.push(`${file}: file does not exist`);
