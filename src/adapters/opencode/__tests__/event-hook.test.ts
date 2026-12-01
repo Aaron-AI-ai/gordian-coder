@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Hooks, PluginInput } from "@opencode-ai/plugin";
 import OpenCodeAdapter from "../index";
-import { clearState } from "../../../core/review/pipeline/state";
-import { newLogSession, setLogState } from "../../../core/log/state";
+import { clearState, getState } from "../../../core/review/pipeline/state";
+import { getLogState, newLogSession, setLogState } from "../../../core/log/state";
 
 const tmps: string[] = [];
 afterEach(() => {
@@ -32,13 +32,17 @@ function gitRepo(): string {
 
 type Prompt = { id: string; text: string };
 
-async function adapter(directory: string): Promise<{ hooks: Hooks; prompts: Prompt[] }> {
+/** `lastAborted`: the session's last assistant message was cancelled with ESC. */
+async function adapter(directory: string, lastAborted = false): Promise<{ hooks: Hooks; prompts: Prompt[] }> {
   const prompts: Prompt[] = [];
   const hooks = await OpenCodeAdapter({
     directory,
     client: {
       session: {
         abort: async () => ({ data: true }),
+        messages: async () => ({
+          data: lastAborted ? [{ info: { role: "assistant", error: { name: "MessageAbortedError", data: {} } }, parts: [] }] : [],
+        }),
         promptAsync: async (req: { path: { id: string }; body: { parts: Array<{ text: string }> } }) => {
           prompts.push({ id: req.path.id, text: req.body.parts.map((p) => p.text).join("") });
           return { data: true };
@@ -103,5 +107,35 @@ describe("OpenCode event hook", () => {
     } as unknown as Parameters<NonNullable<Hooks["event"]>>[0]);
 
     expect(prompts).toHaveLength(0);
+  });
+
+  test("ESC on an unfinished review: no resume, no partial report, the review stays open", async () => {
+    const directory = gitRepo();
+    const { hooks, prompts } = await adapter(directory, true);
+    const sessionID = "evt-review-esc";
+    try {
+      await hooks.tool!.f_review_context.execute({ files: ["a.ts"], language: "en" }, { sessionID } as never);
+
+      await hooks.event!(idle(sessionID));
+
+      expect(prompts).toHaveLength(0);
+      expect(getState(sessionID)?.active).toBe(true);
+      expect(getState(sessionID)?.resumes).toBe(0);
+    } finally {
+      clearState(sessionID);
+    }
+  });
+
+  test("ESC on an unfinished log analysis: no resume, nothing submitted", async () => {
+    const directory = gitRepo();
+    const { hooks, prompts } = await adapter(directory, true);
+    const sessionID = "evt-log-esc";
+    setLogState(sessionID, newLogSession(directory, "run-3", 1, 20, 20));
+
+    await hooks.event!(idle(sessionID));
+
+    expect(prompts).toHaveLength(0);
+    expect(getLogState(sessionID)?.submitted).toBe(false);
+    expect(getLogState(sessionID)?.resumes).toBe(0);
   });
 });

@@ -63,6 +63,7 @@ function moduleFor(cwd: string) {
         abort: async (req: { path: { id: string } }) => {
           aborted.push(req.path.id);
         },
+        messages: async () => ({ data: [] }),
         promptAsync: async (req: { body: { parts: { text: string }[] } }) => {
           prompts.push(req.body.parts.map((p) => p.text).join(""));
         },

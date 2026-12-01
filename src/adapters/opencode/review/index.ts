@@ -45,6 +45,8 @@ import {
   RUN_ONE_FILE_REFUSAL,
 } from "../../../core/review";
 import type { CommandBeforeHook, ToolGate } from "../modules";
+import { lastTurnAborted } from "../abort";
+import { isDone } from "../../../core/review/pipeline/state";
 import { deniedReadMessage, mentionedDeniedPath } from "../../../core/review/tools/read";
 import { dbg } from "../../../core/review/debug";
 import {
@@ -463,6 +465,9 @@ export function createReviewModule(input: PluginInput): {
   const event: NonNullable<Hooks["event"]> = async ({ event }) => {
     if (event.type !== "session.idle") return;
     const sessionID = event.properties.sessionID;
+    // ESC: leave the review as it is (no resume, no partial report); the user decides what comes next.
+    const st = getState(sessionID);
+    if (st?.active && !isDone(st) && (await lastTurnAborted(input.client, sessionID))) return;
     const action = await onSessionIdle(sessionID);
     if (action?.kind === "resume") {
       await input.client.session.promptAsync({

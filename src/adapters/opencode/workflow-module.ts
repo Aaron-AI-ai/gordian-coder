@@ -5,6 +5,7 @@
 
 import type { PluginInput, Hooks } from "@opencode-ai/plugin";
 import type { CommandBeforeHook, OpenCodeModule, ToolGate, ToolResultHook } from "./modules";
+import { isAbortError, lastTurnAborted } from "./abort";
 
 /** Auto-resumes after the model ends its turn mid-stage, per user message or stage. */
 export const MAX_IDLE_RESUMES = 3;
@@ -41,8 +42,6 @@ interface IdleState {
   /** The next new user message is our own resume prompt. */
   injecting: boolean;
 }
-
-const isAbortError = (error: unknown): boolean => (error as { name?: string } | undefined)?.name === "MessageAbortedError";
 
 type WorkflowHooks = Required<Pick<OpenCodeModule, "config" | "commandBefore" | "toolBefore" | "toolAfter" | "systemTransform" | "event">>;
 
@@ -118,17 +117,6 @@ export function workflowHooks<S extends { stage: string }>(
     wf.noteUserMessage(sessionID, createdAt);
   };
 
-  /** The session's last turn was cancelled (ESC). Unreadable → treated as cancelled: never resume blind. */
-  const lastTurnAborted = async (sessionID: string): Promise<boolean> => {
-    try {
-      const res = await input.client.session.messages({ path: { id: sessionID } });
-      const last = (res.data ?? []).filter((m) => m.info.role === "assistant").at(-1);
-      return isAbortError((last?.info as { error?: unknown } | undefined)?.error);
-    } catch {
-      return true;
-    }
-  };
-
   /**
    * The model ended its turn. Re-drive it with the current stage guide unless a person has to act:
    * the plan waits for approval (or is being discussed), a tool result said END YOUR TURN, the user
@@ -144,7 +132,7 @@ export function workflowHooks<S extends { stage: string }>(
     if (st.stage !== session.stage) Object.assign(st, { stage: session.stage, resumes: 0 });
     else if (st.resumes > 0 && !st.progressed) return;
     if (st.resumes >= MAX_IDLE_RESUMES) return;
-    if (await lastTurnAborted(sessionID)) {
+    if (await lastTurnAborted(input.client, sessionID)) {
       st.aborted = true;
       return;
     }

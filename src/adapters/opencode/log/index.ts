@@ -15,6 +15,7 @@ import type { GuardState } from "../../../core/guard";
 import type { LogSession } from "../../../core/log/state";
 import type { ToolArg } from "../../../core/review/tools/index";
 import type { CommandBeforeHook } from "../modules";
+import { lastTurnAborted } from "../abort";
 import { registerGuardModule } from "../repeat-guard";
 import {
   ANALYST_AGENT_DESCRIPTION, ANALYST_AGENT_NAME, ANALYST_AGENT_PERMISSION, ANALYST_AGENT_PROMPT, ANALYST_AGENT_TOOLS, analystAgentSteps,
@@ -152,6 +153,9 @@ export function createLogModule(input: PluginInput): {
   const event: NonNullable<Hooks["event"]> = async ({ event }) => {
     if (event.type !== "session.idle") return;
     const sessionID = event.properties.sessionID;
+    // ESC: leave the analysis as it is (no resume, no partial result); the user decides what comes next.
+    const st = getLogState(sessionID);
+    if (st?.active && !st.submitted && (await lastTurnAborted(input.client, sessionID))) return;
     const action = await onLogSessionIdle(sessionID);
     if (action?.kind === "resume") {
       await input.client.session.promptAsync({ path: { id: sessionID }, body: { parts: [{ type: "text", text: action.text }] } });
