@@ -24,9 +24,11 @@ import { workflowHooks } from "./workflow-module";
 const z = tool.schema;
 
 export function createPbOnlineModule(input: PluginInput): OpenCodeModule {
-  const { stopIfLooping, ...hooks } = workflowHooks(input, wf, { keepOnOtherCommand: true });
-  const toolAfter: ToolResultHook = (toolName, sessionID, metadata, output, args) =>
+  const { stopIfLooping, toolAfter: idleToolAfter, ...hooks } = workflowHooks(input, wf, { keepOnOtherCommand: true });
+  const toolAfter: ToolResultHook = (toolName, sessionID, metadata, output, args) => {
+    idleToolAfter(toolName, sessionID, metadata, output, args);
     noteToolResult(sessionID, toolName, metadata, output, args);
+  };
 
   return {
     tools: {

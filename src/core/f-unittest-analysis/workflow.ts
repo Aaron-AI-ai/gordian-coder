@@ -121,6 +121,9 @@ export const startSession = (sessionId: string, request: string, cwd: string): A
   sessions.start(sessionId, { stage: "plan", request, cwd, startedAt: Date.now(), envRetries: 0 });
 
 export const getSession = (sessionId: string): AnalysisSession | undefined => sessions.get(sessionId);
+/** The plugin wrote the report; the model only tells the user. */
+export const FINAL_STAGE: StageId = "report";
+
 export const endSession = (sessionId: string): void => void sessions.delete(sessionId);
 
 /** The report turn is the last one the workflow guides; the user's next message is free (e.g. "fix it"). */

@@ -19,9 +19,11 @@ import { workflowHooks } from "./workflow-module";
 const z = tool.schema;
 
 export function createFUnitTestModule(input: PluginInput): OpenCodeModule {
-  const { stopIfLooping, ...hooks } = workflowHooks(input, wf);
-  const toolAfter: ToolResultHook = (toolName, sessionID, _metadata, _output, args) =>
+  const { stopIfLooping, toolAfter: idleToolAfter, ...hooks } = workflowHooks(input, wf);
+  const toolAfter: ToolResultHook = (toolName, sessionID, metadata, output, args) => {
+    idleToolAfter(toolName, sessionID, metadata, output, args);
     noteToolResult(sessionID, toolName, args);
+  };
 
   const strs = () => z.array(z.string());
 
