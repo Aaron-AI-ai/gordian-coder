@@ -9,11 +9,11 @@
 
 import { parse } from "java-parser";
 
-interface Cst {
+export interface Cst {
   name: string;
   children: Record<string, CstElement[]>;
 }
-interface Token {
+export interface Token {
   image: string;
   startOffset: number;
 }
@@ -32,16 +32,16 @@ export interface SkeletonCheckResult {
   unparsable?: string;
 }
 
-interface Annotation {
+export interface Annotation {
   name: string;
   attrs: Map<string, string>;
 }
 
 const isNode = (e: CstElement): e is Cst => "children" in e;
-const kids = (n: Cst, name: string): Cst[] => (n.children[name] ?? []).filter(isNode);
-const first = (n: Cst, name: string): Cst => kids(n, name)[0]!;
+export const kids = (n: Cst, name: string): Cst[] => (n.children[name] ?? []).filter(isNode);
+export const first = (n: Cst, name: string): Cst => kids(n, name)[0]!;
 
-function tokens(n: Cst): Token[] {
+export function tokens(n: Cst): Token[] {
   const out: Token[] = [];
   const go = (e: CstElement): void => {
     if (isNode(e)) Object.values(e.children).forEach((list) => list.forEach(go));
@@ -51,7 +51,7 @@ function tokens(n: Cst): Token[] {
   return out.sort((a, b) => a.startOffset - b.startOffset);
 }
 /** Source of a node without comments or whitespace. */
-const text = (n: Cst): string => tokens(n).map((t) => t.image).join("");
+export const text = (n: Cst): string => tokens(n).map((t) => t.image).join("");
 
 function findAll(n: Cst, name: string): Cst[] {
   const found: Cst[] = n.name === name ? [n] : [];
@@ -69,12 +69,12 @@ function readAnnotation(a: Cst): Annotation {
   return { name: text(first(a, "typeName")), attrs };
 }
 
-const annotationsOf = (modifiers: Cst[]): Annotation[] =>
+export const annotationsOf = (modifiers: Cst[]): Annotation[] =>
   modifiers.flatMap((m) => kids(m, "annotation").map(readAnnotation));
-const has = (anns: Annotation[], name: string): boolean => anns.some((a) => a.name === name);
-const get = (anns: Annotation[], name: string): Annotation | undefined => anns.find((a) => a.name === name);
+export const has = (anns: Annotation[], name: string): boolean => anns.some((a) => a.name === name);
+export const get = (anns: Annotation[], name: string): Annotation | undefined => anns.find((a) => a.name === name);
 
-interface ClassParts {
+export interface ClassParts {
   name: string;
   annotations: Annotation[];
   fields: Cst[];
@@ -83,7 +83,7 @@ interface ClassParts {
   firstOffset: number;
 }
 
-function readClass(decl: Cst): ClassParts {
+export function readClass(decl: Cst): ClassParts {
   const normal = first(decl, "normalClassDeclaration");
   const members = kids(first(normal, "classBody"), "classBodyDeclaration").flatMap((d) => kids(d, "classMemberDeclaration"));
   return {
@@ -96,15 +96,15 @@ function readClass(decl: Cst): ClassParts {
   };
 }
 
-const methodDeclarator = (m: Cst): Cst => first(first(m, "methodHeader"), "methodDeclarator");
-const methodName = (m: Cst): string => (methodDeclarator(m).children.Identifier![0] as Token).image;
-const methodAnnotations = (m: Cst): Annotation[] => annotationsOf(kids(m, "methodModifier"));
+export const methodDeclarator = (m: Cst): Cst => first(first(m, "methodHeader"), "methodDeclarator");
+export const methodName = (m: Cst): string => (methodDeclarator(m).children.Identifier![0] as Token).image;
+export const methodAnnotations = (m: Cst): Annotation[] => annotationsOf(kids(m, "methodModifier"));
 const methodBody = (m: Cst): string => text(first(m, "methodBody"));
-const fieldName = (f: Cst): string => text(first(first(first(f, "variableDeclaratorList"), "variableDeclarator"), "variableDeclaratorId"));
-const fieldType = (f: Cst): string => text(first(f, "unannType"));
-const fieldAnnotations = (f: Cst): Annotation[] => annotationsOf(kids(f, "fieldModifier"));
+export const fieldName = (f: Cst): string => text(first(first(first(f, "variableDeclaratorList"), "variableDeclarator"), "variableDeclaratorId"));
+export const fieldType = (f: Cst): string => text(first(f, "unannType"));
+export const fieldAnnotations = (f: Cst): Annotation[] => annotationsOf(kids(f, "fieldModifier"));
 
-function requireAnnotations(where: string, anns: Annotation[], names: string[], out: string[]): void {
+export function requireAnnotations(where: string, anns: Annotation[], names: string[], out: string[]): void {
   for (const name of names) if (!has(anns, name)) out.push(`${where} is missing @${name}`);
 }
 
@@ -177,14 +177,21 @@ function checkService(file: string, top: ClassParts, out: string[]): void {
   }
 }
 
-const VALUE_CLASS = ["Data", "Builder", "AllArgsConstructor", "NoArgsConstructor"];
+export const VALUE_CLASS = ["Data", "Builder", "AllArgsConstructor", "NoArgsConstructor"];
 
-function checkVoField(owner: string, field: Cst, nestedNames: Set<string>, out: string[]): void {
+/** Daemon VOs describe fields in Javadoc, so they pass `requireSchema: false`. */
+export function checkVoField(
+  owner: string,
+  field: Cst,
+  nestedNames: Set<string>,
+  out: string[],
+  opts: { requireSchema: boolean } = { requireSchema: true },
+): void {
   const name = `${owner}.${fieldName(field)}`;
   const type = fieldType(field);
   const anns = fieldAnnotations(field);
   const schema = get(anns, "Schema");
-  if (!schema?.attrs.has("description")) out.push(`field ${name} is missing @Schema(description)`);
+  if (opts.requireSchema && !schema?.attrs.has("description")) out.push(`field ${name} is missing @Schema(description)`);
 
   const data = get(anns, "FixedData");
   const list = get(anns, "FixedList");
@@ -240,7 +247,7 @@ function checkVo(top: ClassParts, imports: string[], out: string[]): void {
   }
 }
 
-function checkNewFile(source: string, top: ClassParts, out: string[]): void {
+export function checkNewFile(source: string, top: ClassParts, out: string[]): void {
   if (/^ *\t/m.test(source)) out.push("indentation must be 4 spaces, found a tab");
   const head = source.slice(0, top.firstOffset);
   const javadoc = head.slice(head.lastIndexOf("/**"));
@@ -259,34 +266,51 @@ function kindOf(file: string): Kind | null {
   return null;
 }
 
+export interface ParsedUnit {
+  top: ClassParts;
+  decl: Cst;
+  /** Imported names, e.g. `lombok.Data`. */
+  imports: string[];
+}
+
+/** Parses a compilation unit with one top-level class. Throws a parse error; null when there is no class. */
+export function parseUnit(source: string): ParsedUnit | null {
+  const unit = parse(source) as unknown as Cst;
+  const ordinary = first(unit, "ordinaryCompilationUnit");
+  const decl = ordinary ? kids(ordinary, "typeDeclaration").flatMap((t) => kids(t, "classDeclaration"))[0] : undefined;
+  if (!decl || kids(decl, "normalClassDeclaration").length === 0) return null;
+  return { top: readClass(decl), decl, imports: kids(ordinary, "importDeclaration").map((i) => text(i).replace(/^import/, "").replace(/;$/, "")) };
+}
+
+export const parseError = (err: unknown): string => (err instanceof Error ? err.message.split("\n")[0]! : String(err));
+
+export function duplicateImports(imports: string[], out: string[]): void {
+  const seen = new Set<string>();
+  for (const name of imports) {
+    if (seen.has(name)) out.push(`duplicate import ${name}`);
+    seen.add(name);
+  }
+}
+
 /** `file` uses forward slashes and is only used for its role in the project layout. */
 export function checkSkeleton(file: string, source: string, options: SkeletonCheckOptions): SkeletonCheckResult {
   const kind = kindOf(file);
   // Only the controller has a target method we can scope to in an existing file.
   if (!kind || (!options.isNew && kind !== "controller")) return { problems: [] };
 
-  let unit: Cst;
+  let parsed: ParsedUnit | null;
   try {
-    unit = parse(source) as unknown as Cst;
+    parsed = parseUnit(source);
   } catch (err) {
-    const reason = err instanceof Error ? err.message.split("\n")[0]! : String(err);
+    const reason = parseError(err);
     if (options.isNew) return { problems: [`${file}: does not parse as Java: ${reason}`] };
     return { problems: [], unparsable: reason };
   }
+  if (!parsed) return { problems: [`${file}: no class found`] };
 
-  const ordinary = first(unit, "ordinaryCompilationUnit");
-  const decl = ordinary ? kids(ordinary, "typeDeclaration").flatMap((t) => kids(t, "classDeclaration"))[0] : undefined;
-  if (!decl || kids(decl, "normalClassDeclaration").length === 0) return { problems: [`${file}: no class found`] };
-
-  const top = readClass(decl);
-  const imports = kids(ordinary, "importDeclaration").map((i) => text(i).replace(/^import/, "").replace(/;$/, ""));
+  const { top, imports } = parsed;
   const out: string[] = [];
-
-  const seen = new Set<string>();
-  for (const name of imports) {
-    if (seen.has(name)) out.push(`duplicate import ${name}`);
-    seen.add(name);
-  }
+  duplicateImports(imports, out);
 
   if (kind === "controller") checkController(top, options, out);
   if (kind === "service") checkService(file, top, out);

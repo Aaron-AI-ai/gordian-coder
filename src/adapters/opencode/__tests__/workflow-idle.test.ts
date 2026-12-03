@@ -288,6 +288,19 @@ describe("workflow idle watchdog through the plugin", () => {
     expect(prompts[0]).toContain('stage "plan"');
   });
 
+  test("/f-pb-fixed-daemon-code is resumed mid-stage, but not after a tool result said END YOUR TURN", async () => {
+    const { hooks, prompts, command } = await plugin();
+    await command({ command: "f-pb-fixed-daemon-code", sessionID: "p3", arguments: "SONAS003" }, { parts: [] });
+    await hooks.event!(idle("p3"));
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("/f-pb-fixed-daemon-code");
+    // A tool call after the resume counts as progress, so only END YOUR TURN can hold the next resume.
+    await hooks["tool.execute.before"]!({ tool: "read", sessionID: "p3", callID: "c" } as never, { args: {} } as never);
+    await hooks["tool.execute.after"]!({ tool: "read", sessionID: "p3", callID: "c" } as never, { title: "", output: "Rejected: ... END YOUR TURN.", metadata: {} } as never);
+    await hooks.event!(idle("p3"));
+    expect(prompts).toHaveLength(1);
+  });
+
   test("/f-unittest-analysis is resumed in plan but not in its final report stage", async () => {
     const { hooks, prompts, command } = await plugin();
     await command({ command: "f-unittest-analysis", sessionID: "p2", arguments: "" }, { parts: [] });

@@ -19,7 +19,7 @@ import {
   skillDrift,
   withMcp,
 } from "../fico-setup";
-import { MCP_SERVER, SKILL_NAME, UNIT_TEST_SKILL_NAME, UNIT_TEST_ANALYSIS_SKILL_NAME } from "../../../core/pb-online/names";
+import { DAEMON_SKILL_NAME, MCP_SERVER, SKILL_NAME, UNIT_TEST_SKILL_NAME, UNIT_TEST_ANALYSIS_SKILL_NAME } from "../../../core/pb-online/names";
 
 let root: string;
 let assets: string;
@@ -39,12 +39,22 @@ beforeEach(() => {
   write(path.join(assets, "fico-ai/skills", UNIT_TEST_SKILL_NAME, "SKILL.md"), "ut skill");
   write(path.join(assets, "fico-ai/skills", "SKILL.md"), "ut req skill");
   write(path.join(assets, "fico-ai/skills", UNIT_TEST_ANALYSIS_SKILL_NAME, "SKILL.md"), "ut analysis skill");
+  write(path.join(assets, "fico-ai/skills", DAEMON_SKILL_NAME, "SKILL.md"), "daemon skill");
   write(path.join(assets, "fico-ai/skills/sql-query-gen/SKILL.md"), "other");
   write(path.join(assets, "fico-ai/rules/fico-overview.md"), "rule");
   write(path.join(assets, "fico-mcp/fico_mcp-0.1.0-py3-none-any.whl"), "whl");
 });
 
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+describe("daemon skill", () => {
+  test("installs the daemon skill with the shared rules", () => {
+    installSkill(assets, skills);
+    expect(fs.readFileSync(path.join(skills, DAEMON_SKILL_NAME, "SKILL.md"), "utf-8")).toBe("daemon skill");
+    expect(fs.existsSync(path.join(skills, DAEMON_SKILL_NAME, "rules/fico-overview.md"))).toBe(true);
+    expect(skillDrift(assets, skills)).toEqual([]);
+  });
+});
 
 describe("assets", () => {
   test("the repo really ships the skill and rules", () => {
@@ -229,7 +239,7 @@ describe("check", () => {
   const healthy = (cmd: string[]) =>
     cmd[0] === "mcp"
       ? { ok: true, stdout: `\u001b[0m✓ ${MCP_SERVER} \u001b[90mconnected` }
-      : { ok: true, stdout: `[{"name": "${SKILL_NAME}"}, {"name": "${UNIT_TEST_SKILL_NAME}"}, {"name": "${UNIT_TEST_ANALYSIS_SKILL_NAME}"}]` };
+      : { ok: true, stdout: `[{"name": "${SKILL_NAME}"}, {"name": "${DAEMON_SKILL_NAME}"}, {"name": "${UNIT_TEST_SKILL_NAME}"}, {"name": "${UNIT_TEST_ANALYSIS_SKILL_NAME}"}]` };
 
   const entryPath = () => path.join(root, "adapters/opencode/index.js");
   const options = () => ({ assets, skillsDir: skills, config: { plugin: [`file://${entryPath()}`], mcp: { [MCP_SERVER]: {} } } });
