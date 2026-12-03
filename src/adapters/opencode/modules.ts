@@ -14,6 +14,7 @@ import { createPbOnlineModule } from "./pb-online";
 import { createPbDaemonModule } from "./pb-daemon";
 import { createFUnitTestModule } from "./f-unit-test";
 import { createFUnittestAnalysisModule } from "./f-unittest-analysis";
+import { createSqlGenModule } from "./sql-gen";
 
 /** OpenCode's `command.execute.before` (raw slash-command arguments; `parts`
  * is what the model receives). Declared here because the pinned plugin SDK
@@ -54,6 +55,7 @@ const factories: Array<(input: PluginInput) => OpenCodeModule> = [
   createPbDaemonModule,
   createFUnitTestModule,
   createFUnittestAnalysisModule,
+  createSqlGenModule,
 ];
 
 export function createModules(input: PluginInput): OpenCodeModule[] {
