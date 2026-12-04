@@ -25,7 +25,7 @@ describe("pb-daemon module", () => {
     await mod().config!(cfg);
     const cmd = cfg.command![COMMAND_NAME]!;
     expect(cmd.description).toBe("FICO PB 고정길이 데몬 서비스(Service/In·Out VO) 스켈레톤 생성");
-    expect(cmd.template).toContain("f-pb-fixed-daemon-code");
+    expect(cmd.template).toContain("f-pb-daemon-code");
     expect(cmd.template).toContain(STAGE_TOOL);
     expect(cmd.template).toContain("$ARGUMENTS");
     expect(cmd.template).not.toContain("public class {ServiceId}Service");

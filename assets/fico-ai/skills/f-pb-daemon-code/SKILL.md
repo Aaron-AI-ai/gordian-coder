@@ -1,9 +1,9 @@
 ---
-name: f-pb-fixed-daemon-code
+name: f-pb-daemon-code
 description: 'Scaffolds the Service and Input/Output VO classes for a new fixed-text queue daemon service in the FICO PB framework, given a program ID. TRIGGER when user asks to generate daemon code for a specific program ID in Korean or English (e.g. XXXX 데몬 코드 생성해줘, XXXX 데몬 서비스 만들어줘, generate daemon code for XXXX). DO NOT TRIGGER when user asks about online (Controller) code, SQL queries, Mapper code, or non-daemon tasks.'
 ---
 
-# f-pb-fixed-daemon-code
+# f-pb-daemon-code
 
 Generates `{ServiceId}In`, `{ServiceId}Out` and `{ServiceId}Service` for a new fixed-text **queue** daemon service.
 The business logic is left as a TODO for the developer.

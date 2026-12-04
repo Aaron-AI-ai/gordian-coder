@@ -1,8 +1,8 @@
 /**
- * /f-pb-fixed-daemon-code harness: the stage graph and its per-session state.
+ * /f-pb-daemon-code harness: the stage graph and its per-session state.
  *
  * Same shape as /f-pb-fixed-online-code, for a queue daemon service. The domain
- * knowledge lives in the `f-pb-fixed-daemon-code` skill and fico-mcp; this file
+ * knowledge lives in the `f-pb-daemon-code` skill and fico-mcp; this file
  * owns the flow. The command only creates new files and never edits application.yml.
  *
  *   plan → execute → verify ─pass→ report (closes the session)
@@ -29,10 +29,10 @@ import { checkDaemon } from "./daemon-check";
 
 export { DAEMON_SKILL_NAME as SKILL_NAME, MCP_SERVER, MAX_WAIT_CALLS };
 
-export const COMMAND_NAME = "f-pb-fixed-daemon-code";
+export const COMMAND_NAME = "f-pb-daemon-code";
 export const STAGE_TOOL = "f_pb_fixed_daemon_code_stage";
 export const KB_TOOL = "f_pb_fixed_daemon_code_kb_search";
-export const REPORT_DIR = ".fico/report/f-pb-fixed-daemon-code";
+export const REPORT_DIR = ".fico/report/f-pb-daemon-code";
 export const MAX_REWORK = 3;
 // ponytail: in-memory like the online workflow, so a server restart drops the gate.
 const MAX_SESSIONS = 50;
@@ -437,10 +437,10 @@ export function completeStage(sessionId: string, input: DaemonStageInput): strin
 export const COMMAND_DESCRIPTION = "FICO PB 고정길이 데몬 서비스(Service/In·Out VO) 스켈레톤 생성";
 
 export const STAGE_TOOL_DESCRIPTION =
-  "Finish the current stage of the /f-pb-fixed-daemon-code workflow (plan, execute, verify, report) and get the next stage's guide. Only callable meaningfully while that workflow is active.";
+  "Finish the current stage of the /f-pb-daemon-code workflow (plan, execute, verify, report) and get the next stage's guide. Only callable meaningfully while that workflow is active.";
 
 export const KB_TOOL_DESCRIPTION =
-  "Search the in-house framework knowledge base (md pages outside git) for a class, annotation or utility during the /f-pb-fixed-daemon-code execute and verify stages. Returns the best pages in full and lists the rest by path.";
+  "Search the in-house framework knowledge base (md pages outside git) for a class, annotation or utility during the /f-pb-daemon-code execute and verify stages. Returns the best pages in full and lists the rest by path.";
 
 export const COMMAND_TEMPLATE = `Generate a FICO PB fixed-text queue daemon service skeleton (Service, Input/Output VO) by following the stages below. The plugin enforces them: tools outside the current stage are rejected, and every ${STAGE_TOOL} result tells you the next stage.
 

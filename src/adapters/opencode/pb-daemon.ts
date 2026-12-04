@@ -1,5 +1,5 @@
 /**
- * /f-pb-fixed-daemon-code wiring for the OpenCode plugin. Every hook is a no-op unless
+ * /f-pb-daemon-code wiring for the OpenCode plugin. Every hook is a no-op unless
  * the session started this workflow.
  */
 

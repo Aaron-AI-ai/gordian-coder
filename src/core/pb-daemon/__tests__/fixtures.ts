@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-const TEMPLATES = path.join(import.meta.dir, "../../../../assets/fico-ai/skills/f-pb-fixed-daemon-code/templates");
+const TEMPLATES = path.join(import.meta.dir, "../../../../assets/fico-ai/skills/f-pb-daemon-code/templates");
 
 /** A shipped template with every placeholder replaced, as the model should leave it. */
 export function fillTemplate(name: string, id = "SONAS003"): string {

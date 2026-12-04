@@ -70,7 +70,7 @@ function reachVerify(service = fillTemplate("DaemonServiceTemplate.java")): void
 }
 
 function readReport(): string {
-  const root = path.join(cwd, ".fico", "report", "f-pb-fixed-daemon-code");
+  const root = path.join(cwd, ".fico", "report", "f-pb-daemon-code");
   return fs.readFileSync(path.join(root, fs.readdirSync(root)[0]!, "report.md"), "utf-8");
 }
 
@@ -78,7 +78,7 @@ describe("stage graph", () => {
   test("stages are plan, execute, verify, report", () => {
     expect(Object.keys(STAGES)).toEqual(["plan", "execute", "verify", "report"]);
     const guide = renderStageGuide("plan");
-    expect(guide).toContain("[f-pb-fixed-daemon-code] Current stage: plan (plan → execute → verify → report)");
+    expect(guide).toContain("[f-pb-daemon-code] Current stage: plan (plan → execute → verify → report)");
     expect(guide).not.toContain("cleanup");
   });
 });
@@ -235,7 +235,7 @@ describe("report", () => {
     const out = done({ stage: "report", note: "made a daemon" });
     const report = readReport();
     for (const text of [
-      "# f-pb-fixed-daemon-code 리포트",
+      "# f-pb-daemon-code 리포트",
       "Daemon/SONAS003",
       SERVICE,
       "rule findings",
