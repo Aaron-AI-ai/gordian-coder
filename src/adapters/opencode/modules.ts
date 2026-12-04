@@ -12,6 +12,7 @@ import { createReviewModule } from "./review";
 import { createLogModule } from "./log";
 import { createPbOnlineModule } from "./pb-online";
 import { createPbDaemonModule } from "./pb-daemon";
+import { createPbBatchModule } from "./pb-batch";
 import { createFUnitTestModule } from "./f-unit-test";
 import { createFUnittestAnalysisModule } from "./f-unittest-analysis";
 import { createSqlGenModule } from "./sql-gen";
@@ -53,6 +54,7 @@ const factories: Array<(input: PluginInput) => OpenCodeModule> = [
   createLogModule,
   createPbOnlineModule,
   createPbDaemonModule,
+  createPbBatchModule,
   createFUnitTestModule,
   createFUnittestAnalysisModule,
   createSqlGenModule,
