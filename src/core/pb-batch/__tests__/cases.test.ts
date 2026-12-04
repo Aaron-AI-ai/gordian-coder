@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { type BatchPlanInputs, expectedFileSuffixes, inputProblems, layoutFormat, partitionerName, stepName, taskletName } from "../cases";
+import { type BatchPlanInputs, type LayoutField, expectedFileSuffixes, inputProblems, layoutFormat, partitionerName, stepName, taskletName } from "../cases";
 
 const joined = (inputs: Partial<BatchPlanInputs>) => inputProblems(inputs).join("\n");
-const layout = (format: "csv" | "fixed" | "json", fields = [{ name: "a", java_type: "String", description: "A", length: 3 }]) => ({
+const layout = (format: "csv" | "fixed" | "json", fields: LayoutField[] = [{ name: "a", java_type: "String", description: "A", length: 3 }]) => ({
   dto_name: "LoadFileDto",
   format,
   fields,
