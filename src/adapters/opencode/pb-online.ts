@@ -20,12 +20,13 @@ import {
 import { kbSearch } from "../../core/kb/framework-kb";
 import type { OpenCodeModule, ToolResultHook } from "./modules";
 import { workflowHooks } from "./workflow-module";
+import { COMMAND_NAME as MAPPER_COMMAND } from "../../core/mapper-gen/workflow";
 import { COMMAND_NAME as DAEMON_COMMAND } from "../../core/pb-daemon/workflow";
 
 const z = tool.schema;
 
 export function createPbOnlineModule(input: PluginInput): OpenCodeModule {
-  const { stopIfLooping, toolAfter: idleToolAfter, ...hooks } = workflowHooks(input, wf, { keepOnOtherCommand: true, endOn: [DAEMON_COMMAND] });
+  const { stopIfLooping, toolAfter: idleToolAfter, ...hooks } = workflowHooks(input, wf, { keepOnOtherCommand: true, endOn: [DAEMON_COMMAND, MAPPER_COMMAND] });
   const toolAfter: ToolResultHook = (toolName, sessionID, metadata, output, args) => {
     idleToolAfter(toolName, sessionID, metadata, output, args);
     noteToolResult(sessionID, toolName, metadata, output, args);
