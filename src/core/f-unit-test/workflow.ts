@@ -730,7 +730,7 @@ export function completeStage(sessionId: string, input: StageInput): string {
           ? `${out}\nYou sent user_approved=true together with a ${inputsChanged ? "changed `inputs`" : "changed `note`"}, so this is a NEW plan and the user has to approve it again. When the user approves, call ${STAGE_TOOL} with ONLY stage "plan" and user_approved=true: no note, no inputs.`
           : out;
       }
-      if (!session.plan || session.planAt === undefined) return "Rejected: submit the plan as `note` with `inputs` first.";
+      if (!session.plan || session.planAt === undefined) return "Rejected: no plan is recorded yet. Call again with `note` = the full plan text you showed the user, plus `inputs`. Do not repeat a call without `note`.";
       if (awaitingReply(session)) {
         session.awaitingCalls += 1;
         return "Rejected: the plan is recorded and the user has not replied yet. Do not call any tool. END YOUR TURN now.";

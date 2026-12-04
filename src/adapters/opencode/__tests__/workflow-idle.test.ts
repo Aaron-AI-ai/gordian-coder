@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { Hooks, PluginInput } from "@opencode-ai/plugin";
-import { MAX_IDLE_RESUMES, workflowHooks, type StageWorkflow } from "../workflow-module";
+import { MAX_IDLE_RESUMES, MAX_REPEATED_REJECTIONS, workflowHooks, type StageWorkflow } from "../workflow-module";
 import OpenCodeAdapter from "../index";
 
 interface FakeSession {
@@ -159,6 +159,22 @@ describe("workflow idle watchdog", () => {
     expect(t.prompts).toHaveLength(0);
   });
 
+  test(`the same rejected call ${MAX_REPEATED_REJECTIONS} times in a row aborts the turn and blocks resume`, async () => {
+    const t = setup();
+    t.start("s", "plan");
+    const call = (args: Record<string, unknown>, output = "Rejected: submit the plan as `note` first.") =>
+      t.hooks.toolAfter("f_stage", "s", {}, output, args);
+    for (let i = 1; i < MAX_REPEATED_REJECTIONS; i++) call({ stage: "plan", user_approved: false });
+    for (let i = 1; i < MAX_REPEATED_REJECTIONS; i++) call({ stage: "plan" }); // different args restart the count
+    call({ stage: "plan" }, "Plan recorded."); // an accepted call restarts it too
+    for (let i = 1; i < MAX_REPEATED_REJECTIONS; i++) call({ stage: "plan" });
+    expect(t.aborts).toEqual([]);
+    call({ stage: "plan" });
+    expect(t.aborts).toEqual(["s"]);
+    await t.hooks.event(idle("s"));
+    expect(t.prompts).toHaveLength(0);
+  });
+
   test("a tool result saying END YOUR TURN waits for the user; a later tool call clears it", async () => {
     const t = setup();
     t.start("s");
@@ -262,11 +278,12 @@ describe("workflow idle watchdog", () => {
 describe("workflow idle watchdog through the plugin", () => {
   async function plugin() {
     const prompts: string[] = [];
+    const aborts: string[] = [];
     const hooks = await OpenCodeAdapter({
       directory: "/tmp",
       client: {
         session: {
-          abort: async () => ({ data: true }),
+          abort: async (req: { path: { id: string } }) => (aborts.push(req.path.id), { data: true }),
           messages: async () => ({ data: [] }),
           promptAsync: async (req: { body: { parts: Array<{ text: string }> } }) => {
             prompts.push(req.body.parts.map((p) => p.text).join(""));
@@ -276,7 +293,7 @@ describe("workflow idle watchdog through the plugin", () => {
       },
     } as unknown as PluginInput);
     const command = (hooks as unknown as Record<string, (i: unknown, o: unknown) => Promise<void>>)["command.execute.before"];
-    return { hooks, prompts, command };
+    return { hooks, prompts, aborts, command };
   }
 
   test("/f-unit-test-code resumed in plan stage before the plan, exactly one prompt from one module", async () => {
@@ -299,6 +316,21 @@ describe("workflow idle watchdog through the plugin", () => {
     await hooks["tool.execute.after"]!({ tool: "read", sessionID: "p3", callID: "c" } as never, { title: "", output: "Rejected: ... END YOUR TURN.", metadata: {} } as never);
     await hooks.event!(idle("p3"));
     expect(prompts).toHaveLength(1);
+  });
+
+  test("/f-pb-daemon-code: a plan call without `note` repeated is aborted, not looped forever (real stage tool)", async () => {
+    const { hooks, aborts, prompts, command } = await plugin();
+    await command({ command: "f-pb-daemon-code", sessionID: "p4", arguments: "SONAQ402" }, { parts: [] });
+    const stage = (hooks as unknown as { tool: Record<string, { execute: (a: unknown, c: unknown) => Promise<string> }> }).tool.f_pb_fixed_daemon_code_stage;
+    for (let i = 0; i < MAX_REPEATED_REJECTIONS; i++) {
+      const args = { stage: "plan", user_approved: false };
+      const out = await stage.execute(args, { sessionID: "p4" });
+      expect(out).toContain("Rejected");
+      await hooks["tool.execute.after"]!({ tool: "f_pb_fixed_daemon_code_stage", sessionID: "p4", callID: `c${i}`, args } as never, { title: "", output: out, metadata: {} } as never);
+    }
+    expect(aborts).toEqual(["p4"]);
+    await hooks.event!(idle("p4"));
+    expect(prompts).toHaveLength(0);
   });
 
   test("/f-unittest-analysis is resumed in plan but not in its final report stage", async () => {

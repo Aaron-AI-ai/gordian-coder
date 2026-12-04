@@ -411,7 +411,7 @@ export function completeStage(sessionId: string, input: DaemonStageInput): strin
       const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session.inputs);
       const reworded = input.note !== session.plan && !input.user_approved;
       if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) return submitPlan(session, input);
-      if (!session.plan || session.planAt === undefined) return "Rejected: submit the plan as `note` first.";
+      if (!session.plan || session.planAt === undefined) return "Rejected: no plan is recorded yet. Call again with `note` = the full plan text you showed the user, plus `inputs`. Do not repeat a call without `note`.";
       if (awaitingReply(session)) {
         session.awaitingCalls += 1;
         return "Rejected: the plan is recorded and the user has not replied yet. Do not call any tool. END YOUR TURN now.";

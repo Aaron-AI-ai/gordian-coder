@@ -10,6 +10,9 @@ import { isAbortError, lastTurnAborted } from "./abort";
 /** Auto-resumes after the model ends its turn mid-stage, per user message or stage. */
 export const MAX_IDLE_RESUMES = 3;
 
+/** The same tool call rejected this many times in a row aborts the turn (the model is not reading the rejection). */
+export const MAX_REPEATED_REJECTIONS = 3;
+
 export interface StageWorkflow<S extends { stage: string }> {
   COMMAND_NAME: string;
   COMMAND_DESCRIPTION: string;
@@ -41,6 +44,9 @@ interface IdleState {
   resumeMessageId?: string;
   /** The next new user message is our own resume prompt. */
   injecting: boolean;
+  /** Last rejected call (tool + args + result) and how many times in a row it came back. */
+  rejectedKey?: string;
+  rejectedRuns?: number;
 }
 
 type WorkflowHooks = Required<Pick<OpenCodeModule, "config" | "commandBefore" | "toolBefore" | "toolAfter" | "systemTransform" | "event">>;
@@ -81,12 +87,15 @@ export function workflowHooks<S extends { stage: string }>(
   };
 
   // A model that ignores "END YOUR TURN" loops until its step limit; abort the turn instead.
-  const stopIfLooping = (sessionID: string): void => {
-    if (!wf.takeAbortRequest?.(sessionID)) return;
+  const abortTurn = (sessionID: string): void => {
     idleState(sessionID).aborted = true;
     void input.client?.session.abort({ path: { id: sessionID } }).catch((err: unknown) => {
       console.error(`[gordian-coder] ${wf.COMMAND_NAME} abort(${sessionID}) failed: ${err instanceof Error ? err.message : String(err)}`);
     });
+  };
+
+  const stopIfLooping = (sessionID: string): void => {
+    if (wf.takeAbortRequest?.(sessionID)) abortTurn(sessionID);
   };
 
   const toolBefore: ToolGate = (toolName, sessionID, args) => {
@@ -102,8 +111,22 @@ export function workflowHooks<S extends { stage: string }>(
     if (session) output.system.push(wf.renderStageGuide(session.stage, session));
   };
 
-  const toolAfter: ToolResultHook = (_tool, sessionID, _metadata, output) => {
-    if (wf.getSession(sessionID) && /END YOUR TURN/.test(output ?? "")) idleState(sessionID).waiting = true;
+  const toolAfter: ToolResultHook = (toolName, sessionID, _metadata, output, args) => {
+    if (!wf.getSession(sessionID)) return;
+    if (/END YOUR TURN/.test(output ?? "")) idleState(sessionID).waiting = true;
+    // Any workflow state can loop on a rejection (e.g. a plan call without `note`), not only a waiting plan.
+    if (!(output ?? "").startsWith("Rejected")) {
+      const prev = idle.get(sessionID);
+      if (prev) Object.assign(prev, { rejectedKey: undefined, rejectedRuns: 0 });
+      return;
+    }
+    const st = idleState(sessionID);
+    const key = `${toolName}\0${JSON.stringify(args ?? {})}\0${output}`;
+    st.rejectedRuns = key === st.rejectedKey ? (st.rejectedRuns ?? 0) + 1 : 1;
+    st.rejectedKey = key;
+    if (st.rejectedRuns < MAX_REPEATED_REJECTIONS) return;
+    Object.assign(st, { rejectedKey: undefined, rejectedRuns: 0 });
+    abortTurn(sessionID);
   };
 
   const onUserMessage = (sessionID: string, messageId: string, createdAt: number): void => {
@@ -114,7 +137,7 @@ export function workflowHooks<S extends { stage: string }>(
       else Object.assign(st, { resumes: 0, progressed: false, waiting: false, aborted: false });
     }
     // Our own resume prompt is neither a user reply (plan approval) nor a reset.
-    if (st && messageId === st.resumeMessageId) return;
+    if (st?.resumeMessageId !== undefined && messageId === st.resumeMessageId) return;
     wf.noteUserMessage(sessionID, createdAt);
   };
 
