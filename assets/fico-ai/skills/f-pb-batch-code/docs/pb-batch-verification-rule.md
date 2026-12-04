@@ -27,3 +27,25 @@ Verify only the files created in this run.
 ## DTO
 13. Fields match the layout (name, order, type); fixed-length fields all have `@FixedData(length)`.
 14. `@Data @Builder @AllArgsConstructor @NoArgsConstructor`; every field has a Javadoc description.
+
+## Placeholder Replacements
+
+| Placeholder | Replace With | Source |
+|---|---|---|
+| `{PackagePath}` | `-batch` module base package | Project structure |
+| `{ModuleName}` / `{Profile}` | module name / a Spring profile, in the run example | Project structure |
+| `{JobName}` | Job class name (ends with `Job`) | User |
+| `{JobKoreanName}` / `{JobDescription}` | Korean name / 1–2 sentence description | User request |
+| `{StepName}` / `{StepField}` | `{JobBase}Step` / the same in lowerCamelCase | Naming rule |
+| `{TaskletName}` | Tasklet class name | Naming rule |
+| `{PartitionerName}` | `Parallel{JobBase}Partitioner` | Naming rule |
+| `{RangeStartParam}` / `{RangeEndParam}` / `{RangeType}` | `startLine` / `endLine` / `int` (file reader) or `startKey` / `endKey` / `long` (DB reader) | Case |
+| `{HeaderLines}` | `1` when the CSV has a header the reader does not skip itself, else `0` | Layout + KB |
+| `{DtoName}` | New file layout DTO class name | Layout |
+| `{DbDto}` / `{DbDtoName}` | DB DTO fully qualified / simple name | The chosen query's type |
+| `{ReaderQueryId}` / `{WriterStatementId}` | `{namespace}.{id}` | Plan |
+| `{ReaderDatasource}` / `{WriterDatasource}` / `{Datasource}` | `primary` or `secondary` | Plan |
+| `{MapperInterface}` / `{MapperSimpleName}` / `{MapperField}` | Mapper FQN / simple name / lowerCamelCase field | Plan |
+| `{MapperMethod}` / `{MapperArgs}` / `{ResultType}` | Mapper method, its arguments, its list element type | Mapper interface signature |
+| `{FieldName}` / `{JavaType}` / `{Length}` / `{Description}` | One per layout field (repeat the field block) | Layout |
+| `{CurrentDate}` / `{AuthorName}` / `{ChangeDescription}` | `yyyy.MM.dd` / user or `FICO AI` / `프로그램 신규 작성` | — |
