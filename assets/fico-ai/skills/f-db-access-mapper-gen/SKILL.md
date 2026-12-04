@@ -61,6 +61,7 @@ This skill does NOT write the SQL itself (use `f-sql-query-gen`), and does NOT w
    | `templates/MapperXmlUpdateTemplate.xml` | update |
    | `templates/MapperXmlDeleteTemplate.xml` | delete |
 
+   `MapperInterfaceTemplate.java` has no `java.util.List` import: add it for select_list.
    For an existing Mapper, add only the method (with its method comment) and the imports it needs, and only the new `<select|insert|update|delete>` element in the XML.
 2. Code style (same as the online code):
    - New Mapper interface: the class comment of `rules/pb-comment-template.md` section 3. Method comment: `{메서드 한글명}`, `@param`, `@return`.
