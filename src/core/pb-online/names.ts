@@ -7,4 +7,5 @@ export const DAEMON_SKILL_NAME = "f-pb-daemon-code";
 export const UNIT_TEST_SKILL_NAME = "f-unit-test-code";
 export const UNIT_TEST_ANALYSIS_SKILL_NAME = "f-unittest-analysis";
 export const SQL_SKILL_NAME = "f-sql-query-gen";
-export const SKILL_NAMES: readonly string[] = [SKILL_NAME, DAEMON_SKILL_NAME, UNIT_TEST_SKILL_NAME, UNIT_TEST_ANALYSIS_SKILL_NAME, SQL_SKILL_NAME];
+export const UTILS_GUIDE_SKILL_NAME = "f-pb-fico-utils-guide";
+export const SKILL_NAMES: readonly string[] = [SKILL_NAME, DAEMON_SKILL_NAME, UNIT_TEST_SKILL_NAME, UNIT_TEST_ANALYSIS_SKILL_NAME, SQL_SKILL_NAME, UTILS_GUIDE_SKILL_NAME];

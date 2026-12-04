@@ -1,6 +1,6 @@
 ---
-name: pb-fico-utils-guide
-description: Helps developers reuse the Util functions the FICO framework already ships — by consulting the human-readable English guide documents under references/ — instead of reimplementing them, whenever they are writing or modifying Java business code (Service, Controller, Mapper, Batch) on a FICO-based project. Trigger this skill the moment the code in front of you involves — or is about to involve — date/time conversion, string validation/masking/padding, number formatting/rounding, currency comma formatting, object mapping (DTO↔Entity, snake_case↔camelCase), fixed-length message (de)serialization, encryption/hashing, LZO compression, Spring Bean lookup, request/thread-scope data, common response construction (CommonResponse), i18n message lookup, GUID/TraceId generation, or environment detection (prod/dev, online/batch). Also trigger it when the user mentions "fico util", "공통 함수", "framework helpers", or specific classes like "DateUtils / StringUtils". Apply this skill proactively, without waiting for an explicit ask, the moment a developer looks like they are about to roll their own version of any capability above. This skill ships curated English guide docs with built-in "Situation → Function" tables — use them first to locate the right function quickly.
+name: f-pb-fico-utils-guide
+description: Helps developers reuse the Util functions the FICO framework already ships — by consulting the human-readable English guide documents under references/ — instead of reimplementing them, whenever they are writing or modifying Java business code (Service, Controller, Mapper, Batch) on a FICO-based project. Trigger this skill the moment the code in front of you involves — or is about to involve — date/time conversion, string validation/masking/padding, number formatting/rounding, currency comma formatting, object mapping (DTO↔Entity, snake_case↔camelCase), fixed-length message (de)serialization, encryption/hashing, LZO compression, Spring Bean lookup, request/thread-scope data, common response construction (CommonResponse), i18n message lookup, GUID/TraceId generation, or environment detection (prod/dev, online/batch). Also trigger it when the user mentions "fico util", "공통 함수", "framework helpers", or specific classes like "DateUtils / StringUtils". Apply this skill proactively, without waiting for an explicit ask, the moment a developer looks like they are about to roll their own version of any capability above. This skill ships curated English guide docs with built-in "Situation → Function" tables — use them first to locate the right function quickly. The /f-pb-fico-utils-guide command answers a question about these Utils with the same guides, and the plugin checks every cited function against the guide text you read.
 
 ---
 
@@ -17,6 +17,15 @@ The [references/](references/) directory does **not** contain raw `.java` source
 3. **Per-function detail sections** — full signature, parameters, return type, behavior on null/empty/boundary inputs, examples, related functions.
 
 Because of this structure, the fastest way to use a guide is: jump to its "Situational Function Selection Guide" tables, find the phrase that matches your intent, click through to the function's anchor section, copy the exact signature. The tables are the index; the per-function sections are the truth.
+
+## /f-pb-fico-utils-guide (question and answer)
+
+When the user runs `/f-pb-fico-utils-guide <question>`, the plugin enforces one `answer` stage:
+
+- Only read: write, edit, apply_patch, bash and task are rejected. The plugin writes the report itself.
+- Read or grep the guide of every function you will recommend, then write the answer (function, exact signature, import, null/empty behaviour, call example) in your reply.
+- Call `f_pb_fico_utils_guide_stage` with `stage` = `answer`, `note` = the answer, `functions` = `[{class, method}]` of every recommended function (empty when no Util fits).
+- A function is refused unless its method name appears in what you read of `references/**/<class lower case>-guide.en.md` in this session. On success the plugin writes `.fico/report/f-pb-fico-utils-guide/report-<time>/report.md` and closes the workflow.
 
 ## 🔑 First Principle — Prefer FICO Utils Over Java / Spring Built-ins
 
@@ -80,7 +89,7 @@ When writing business code, follow this sequence. The "Most Important Rule" appl
 
 1. **Identify intent** — Determine which category the logic falls into (date / string / number / mapping / response / message / encryption / compression / Bean / Scope / PB-specific / …).
 2. **Narrow down candidate guides** — Use the "Capability → Guide" tables below to identify candidate guide files. Treat the result as a **shortlist**, not an answer.
-3. **Open the guide and use its Situational Selection table (mandatory)** — Read the candidate `*-guide.en.md`. Start with the doc's own situation→function index, then jump to the matching function's detail section. If your intent is ambiguous or no situation matches, run `grep -rn "<keyword>" skills/pb-fico-utils-guide/references/` first to re-narrow. **Do not skip this step.**
+3. **Open the guide and use its Situational Selection table (mandatory)** — Read the candidate `*-guide.en.md`. Start with the doc's own situation→function index, then jump to the matching function's detail section. If your intent is ambiguous or no situation matches, run `grep -rn "<keyword>" references/` (inside this skill folder) first to re-narrow. **Do not skip this step.**
 4. **Pick the function** — Compare signatures, arguments, return types, null/empty handling, and encoding options against your intent — based on the actual guide section you just read.
 5. **Write the call** — `import` using the precise FQCN (see the package table) and invoke as `ClassName.methodName(...)`. Every Util is `@UtilityClass` or has a `private` constructor, so **all calls are static**.
 6. **Re-read on doubt** — When the behavior feels uncertain, re-open the guide. Do not hallucinate function names or signatures.
