@@ -106,7 +106,7 @@ public class {StepName} extends BaseChunk<{DtoName}, {DbDtoName}> {
             maxItemCount = runEndLine - runStartLine + 1;
         }
         return BaseFixedDataFileReader.getBaseFixedDataFileReader({DtoName}.class,
-                getParameter("readFilePath"), getParameter("readEncoding"), lineToSkip, maxItemCount);
+                getParameter("readFilePath"), getParameter("readEncoding", "UTF-8"), lineToSkip, maxItemCount);
     }
 
     @Bean

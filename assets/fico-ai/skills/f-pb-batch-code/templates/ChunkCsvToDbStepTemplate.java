@@ -98,7 +98,8 @@ public class {StepName} extends BaseChunk<{DtoName}, {DbDtoName}> {
             @Value("#{stepExecutionContext[runEndLine]}") int runEndLine) {
         log.debug("{StepField}Reader. runStartLine : {}, runEndLine : {}", runStartLine, runEndLine);
         FlatFileItemReader<{DtoName}> reader = BaseCsvFileReader.getBaseCsvFileReader({DtoName}.class, getParameter("readFilePath"));
-        // 헤더 라인 수({HeaderLines})는 BaseCsvFileReader가 헤더를 이미 건너뛰는지 KB로 확인 후 정한다.
+        // BaseCsvFileReader 는 linesToSkip(1)로 만들어지지만 아래 setLinesToSkip 이 그 값을 대체한다.
+        // 첫 줄이 헤더면 {HeaderLines} = 1, 헤더가 없으면 0.
         int lineToSkip = {HeaderLines};
         if (runStartLine > 0) {
             lineToSkip += runStartLine - 1;

@@ -40,7 +40,7 @@ Verify only the files created in this run.
 | `{TaskletName}` | Tasklet class name | Naming rule |
 | `{PartitionerName}` | `Parallel{JobBase}Partitioner` | Naming rule |
 | `{RangeStartParam}` / `{RangeEndParam}` / `{RangeType}` | `startLine` / `endLine` / `int` (file reader) or `startKey` / `endKey` / `long` (DB reader) | Case |
-| `{HeaderLines}` | `1` when the CSV has a header the reader does not skip itself, else `0` | Layout + KB |
+| `{HeaderLines}` | `1` when the CSV's first line is a header (`has_header`), else `0`. `setLinesToSkip` replaces BaseCsvFileReader's own skip of 1 | Layout |
 | `{DtoName}` | New file layout DTO class name | Layout |
 | `{DbDto}` / `{DbDtoName}` | DB DTO fully qualified / simple name | The chosen query's type |
 | `{ReaderQueryId}` / `{WriterStatementId}` | `{namespace}.{id}` | Plan |

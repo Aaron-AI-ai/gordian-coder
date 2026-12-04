@@ -109,6 +109,12 @@ function checkChunkStep(source: string, src: string, decl: Cst, top: ClassParts,
   if (spec.writer === "db") want.push(inputs.writer_datasource ?? "primary");
   requireDatasources(cls, src, "SqlSessionFactory", [...new Set(want)], out);
   if (inputs.parallel && !/stepExecutionContext\[runStart\w+\]/.test(src)) out.push(`${cls}: a parallel worker step must read its range from stepExecutionContext[runStart...] / [runEnd...]`);
+  if (spec.reader === "csv") {
+    const skip = inputs.layout?.has_header ? 1 : 0;
+    if (!new RegExp(`\\bint\\s+lineToSkip\\s*=\\s*${skip}\\s*;`).test(src)) {
+      out.push(`${cls}: the CSV reader must start with int lineToSkip = ${skip}; (has_header=${!!inputs.layout?.has_header}; setLinesToSkip replaces BaseCsvFileReader's own skip)`);
+    }
+  }
   requireTodo(source, top, ["execute"], cls, out);
 }
 

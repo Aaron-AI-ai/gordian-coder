@@ -20,7 +20,7 @@
    - DB reader: `MyBatisPagingItemReaderBuilder` with `.pageSize(100)`, `.queryId("{ReaderQueryId}")` (the full `{namespace}.{id}`), `.parameterValues(...)` with the range keys.
    - DB writer: `MyBatisBatchItemWriterBuilder` with `.statementId("{WriterStatementId}")`.
    - CSV reader: `BaseCsvFileReader.getBaseCsvFileReader({DtoName}.class, getParameter("readFilePath"))`.
-   - fixed reader: `BaseFixedDataFileReader.getBaseFixedDataFileReader({DtoName}.class, getParameter("readFilePath"), getParameter("readEncoding"), lineToSkip, maxItemCount)`.
+   - fixed reader: `BaseFixedDataFileReader.getBaseFixedDataFileReader({DtoName}.class, getParameter("readFilePath"), getParameter("readEncoding", "UTF-8"), lineToSkip, maxItemCount)`.
    - JSON reader: `BaseJsonFileReader.getBaseJsonFileReader({DtoName}.class, getParameter("readFilePath"))`.
    - CSV writer: `BaseCsvFileWriter.getBaseCsvFileWriter({DtoName}.class, getParameter("writeFilePath"))`.
 7. `@Override @Bean(STEP_BEAN_NAME) public Step step()` builds `getStepBuilder(STEP_BEAN_NAME).<In, Out>chunk(10, transactionManager).reader(...).processor(super.baseStepProcessor()).writer(...).build()`.

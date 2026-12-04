@@ -73,6 +73,16 @@ describe("inputProblems", () => {
     expect(joined({ ...base, case: "chunk-csv-to-db", writer_statement_id: "x.M.i", db_dto: "x.D", layout: layout("csv", fields) })).toContain("duplicate");
   });
 
+  test("the file DTO may not share the DB DTO's name", () => {
+    const l = { ...layout("csv"), dto_name: "D" };
+    expect(joined({ ...base, case: "chunk-csv-to-db", writer_statement_id: "x.M.i", db_dto: "x.D", layout: l })).toContain("layout.dto_name");
+  });
+
+  test("a CSV reader needs has_header", () => {
+    expect(joined({ ...base, case: "chunk-csv-to-db", writer_statement_id: "x.M.i", db_dto: "x.D", layout: layout("csv") })).toContain("layout.has_header");
+    expect(joined({ ...base, case: "chunk-db-to-csv", reader_query_id: "x.M.s", db_dto: "x.D", layout: layout("csv") })).not.toContain("has_header");
+  });
+
   test("datasource must be primary or secondary", () => {
     expect(joined({ ...base, case: "tasklet-select-db", mapper_method: "x.M.m", reader_datasource: "tertiary" as never })).toContain("reader_datasource");
   });
@@ -83,7 +93,7 @@ describe("inputProblems", () => {
   });
 
   test("complete inputs have no problems", () => {
-    expect(inputProblems({ ...base, case: "chunk-csv-to-db", writer_statement_id: "x.M.i", db_dto: "x.D", layout: layout("csv") })).toEqual([]);
+    expect(inputProblems({ ...base, case: "chunk-csv-to-db", writer_statement_id: "x.M.i", db_dto: "x.D", layout: { ...layout("csv"), has_header: true } })).toEqual([]);
     expect(inputProblems({ ...base, case: "tasklet-select-db", mapper_method: "x.M.m" })).toEqual([]);
   });
 });

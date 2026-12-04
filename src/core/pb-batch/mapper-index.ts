@@ -27,28 +27,34 @@ function walk(dir: string, accept: (file: string) => boolean, out: string[] = []
 }
 
 interface MapperXml {
+  /** The `.../mapper` directory the XML lives under (project-relative). */
+  root: string;
   /** DBMS folder right under `mapper/` (e.g. "oracle"), or "" when the XML is not in one. */
   dbms: string;
   namespace: string;
   statements: Map<string, string>;
 }
 
-function dbmsOf(cwd: string, file: string): string {
+/** The first `mapper` directory under src/main/resources is the root; the folder right under it is the DBMS. */
+function placeOf(cwd: string, file: string): { root: string; dbms: string } {
   const parts = path.relative(cwd, file).split(path.sep);
-  const at = parts.lastIndexOf("mapper", parts.length - 2);
-  return at >= 0 && at + 2 < parts.length ? parts[at + 1]! : "";
+  const res = parts.findIndex((p, i) => p === "resources" && parts[i - 1] === "main" && parts[i - 2] === "src");
+  const at = parts.indexOf("mapper", res + 1);
+  if (at < 0 || at >= parts.length - 1) return { root: parts.slice(0, -1).join("/"), dbms: "" };
+  return { root: parts.slice(0, at + 1).join("/"), dbms: at + 2 < parts.length ? parts[at + 1]! : "" };
 }
 
 // ponytail: rescans the project on every plan submit; cache per cwd if plans get slow on big repos.
 function readMapperXmls(cwd: string): MapperXml[] {
   const out: MapperXml[] = [];
-  for (const file of walk(cwd, (f) => f.endsWith(".xml"))) {
+  const isMainResource = (f: string) => f.split(path.sep).join("/").includes("/src/main/resources/") && f.endsWith(".xml");
+  for (const file of walk(cwd, isMainResource)) {
     const source = fs.readFileSync(file, "utf-8");
     const ns = /<mapper\s+namespace\s*=\s*"([^"]+)"/.exec(source)?.[1];
     if (!ns) continue;
     const statements = new Map<string, string>();
     for (const m of source.matchAll(/<(select|insert|update|delete)\s[^>]*?\bid\s*=\s*"([^"]+)"[^>]*>([\s\S]*?)<\/\1>/g)) statements.set(m[2]!, m[3]!);
-    out.push({ dbms: dbmsOf(cwd, file), namespace: ns.trim(), statements });
+    out.push({ ...placeOf(cwd, file), namespace: ns.trim(), statements });
   }
   return out;
 }
@@ -65,16 +71,21 @@ const splitFq = (fq: string): [string, string] => {
   return [fq.trim().slice(0, at), fq.trim().slice(at + 1)];
 };
 
-/** `fqId` = "{namespace}.{id}". Found only when every DBMS folder that holds the namespace has the statement. */
+/**
+ * `fqId` = "{namespace}.{id}". Found only when every DBMS folder of the mapper root that holds the
+ * namespace has the statement: a DBMS without it fails when the job runs under that profile.
+ */
 export function findStatement(cwd: string, fqId: string): StatementLookup {
   const [ns, id] = splitFq(fqId);
-  const files = readMapperXmls(cwd).filter((x) => x.namespace === ns);
+  const xmls = readMapperXmls(cwd);
+  const roots = new Set(xmls.filter((x) => x.namespace === ns).map((x) => x.root));
   const have = new Set<string>();
   const all = new Set<string>();
   const bodies: string[] = [];
-  for (const x of files) {
+  for (const x of xmls) {
+    if (!roots.has(x.root)) continue;
     all.add(x.dbms);
-    const body = x.statements.get(id);
+    const body = x.namespace === ns ? x.statements.get(id) : undefined;
     if (body === undefined) continue;
     have.add(x.dbms);
     bodies.push(body);
@@ -116,7 +127,7 @@ export function mapperProblems(cwd: string, inputs: BatchPlanInputs): string[] {
   if (spec.reader === "db" && inputs.reader_query_id) {
     const { problem, lookup } = statementProblem(cwd, "reader_query_id", inputs.reader_query_id);
     if (problem) out.push(problem);
-    else if (inputs.parallel && !lookup.bodies.every((b) => b.includes("#{runStartKey}") && b.includes("#{runEndKey}"))) {
+    else if (inputs.parallel && !lookup.bodies.every((b) => /#\{\s*runStartKey\b/.test(b) && /#\{\s*runEndKey\b/.test(b))) {
       out.push(`reader_query_id: a parallel DB reader needs #{runStartKey} and #{runEndKey} in ${inputs.reader_query_id} for every DBMS (wrap them in <if test="runEndKey != null">). Tell the user to add the range condition with ${MAPPER_GEN}, or plan without parallel, and END YOUR TURN.`);
     }
   }

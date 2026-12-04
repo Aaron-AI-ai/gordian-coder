@@ -71,6 +71,18 @@ describe("filled templates pass", () => {
   });
 });
 
+describe("csv header", () => {
+  const csv = (has_header?: boolean) => inputs("chunk-csv-to-db", { layout: { ...layout("csv"), has_header } });
+  test("a header line must be skipped when the layout has one", () => {
+    const src = fillTemplate("ChunkCsvToDbStepTemplate.java", { HeaderLines: "0" });
+    expect(check("chunk/step/SampleStep.java", src, csv(true)).join("\n")).toContain("int lineToSkip = 1;");
+    expect(check("chunk/step/SampleStep.java", fillTemplate("ChunkCsvToDbStepTemplate.java", { HeaderLines: "1" }), csv(true))).toEqual([]);
+  });
+  test("no header means no skip", () => {
+    expect(check("chunk/step/SampleStep.java", fillTemplate("ChunkCsvToDbStepTemplate.java", { HeaderLines: "1" }), csv(false)).join("\n")).toContain("int lineToSkip = 0;");
+  });
+});
+
 describe("broken files are reported", () => {
   const has = (problems: string[], part: string) => expect(problems.join("\n")).toContain(part);
   const job = () => fillTemplate("ChunkJobTemplate.java");

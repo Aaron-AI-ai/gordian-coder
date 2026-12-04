@@ -79,10 +79,12 @@ export function layoutFormat(c: BatchCase): FileFormat | null {
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const blankOrPlaceholder = (v: unknown): boolean => !str(v) || /[{}]/.test(str(v));
 
-function layoutProblems(layout: Layout | undefined, want: FileFormat): string[] {
+function layoutProblems(layout: Layout | undefined, want: FileFormat, readsCsv: boolean, dbDto: string): string[] {
   if (!layout || typeof layout !== "object") return [`layout: the ${want} file layout (dto_name, fields) is required`];
   const out: string[] = [];
   if (blankOrPlaceholder(layout.dto_name)) out.push("layout.dto_name: the new file DTO class name is required");
+  else if (dbDto && str(layout.dto_name) === dbDto.slice(dbDto.lastIndexOf(".") + 1)) out.push(`layout.dto_name must differ from the DB DTO ${dbDto}: the file DTO is a new class`);
+  if (readsCsv && typeof layout.has_header !== "boolean") out.push("layout.has_header: whether the CSV's first line is a header (true/false); ask the user if unknown");
   if (layout.format !== want) out.push(`layout.format must be "${want}" for this case`);
   const fields = Array.isArray(layout.fields) ? layout.fields : [];
   if (fields.length === 0) out.push("layout.fields: at least one field is required");
@@ -128,7 +130,7 @@ export function inputProblems(inputs: Partial<BatchPlanInputs> | undefined): str
     need("mapper_method", "{MapperInterface FQN}.{method}; let the user choose from the project's Mapper interfaces");
   }
   const format = layoutFormat(i.case);
-  if (format) out.push(...layoutProblems(i.layout, format));
+  if (format) out.push(...layoutProblems(i.layout, format, spec.reader === "csv", str(i.db_dto)));
   return out;
 }
 

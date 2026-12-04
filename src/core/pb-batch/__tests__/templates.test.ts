@@ -24,4 +24,8 @@ describe("f-pb-batch-code templates", () => {
   test.each(TEMPLATE_NAMES.filter((n) => /Step|Tasklet(Fixed|Select)/.test(n)))("%s keeps the business-logic TODO", (name) => {
     expect(raw(name)).toContain("TODO");
   });
+
+  test("the fixed-length chunk reader defaults the encoding", () => {
+    expect(raw("ChunkFixedToDbStepTemplate.java")).toContain('getParameter("readEncoding", "UTF-8")');
+  });
 });

@@ -38,6 +38,18 @@ describe("findStatement", () => {
     expect(findStatement(cwd, `${NS}.selectS`)).toMatchObject({ found: false, missingIn: ["oracle"] });
   });
 
+  test("a dbms folder without the namespace at all", () => {
+    write(`${RES}/oracle/batch/S.xml`, xml(SELECT));
+    write(`${RES}/postgres/batch/Other.xml`, xml(SELECT, "x.batch.mapper.Other"));
+    expect(findStatement(cwd, `${NS}.selectS`)).toMatchObject({ found: false, missingIn: ["postgres"] });
+  });
+
+  test("test resources are not part of the lookup", () => {
+    write(`${RES}/postgres/batch/S.xml`, xml(SELECT));
+    write(`m-batch/src/test/resources/mapper/oracle/S.xml`, xml(INSERT));
+    expect(findStatement(cwd, `${NS}.selectS`)).toMatchObject({ found: true, missingIn: [] });
+  });
+
   test("a mapper folder without dbms subfolders", () => {
     write(`${RES}/S.xml`, xml(SELECT));
     expect(findStatement(cwd, `${NS}.selectS`).found).toBe(true);
@@ -94,6 +106,12 @@ describe("mapperProblems", () => {
     const text = mapperProblems(cwd, dbToDb({ parallel: true })).join("\n");
     expect(text).toContain("runStartKey");
     expect(text).toContain("/f-db-access-mapper-gen");
+  });
+
+  test("range keys with a jdbcType or spaces count", () => {
+    const sel = `<select id="selectS">SELECT 1 <if test="runEndKey != null">#{ runStartKey ,jdbcType=NUMERIC} #{runEndKey,jdbcType=NUMERIC}</if></select>`;
+    write(`${RES}/postgres/batch/S.xml`, xml(`${sel}\n${INSERT}`));
+    expect(mapperProblems(cwd, dbToDb({ parallel: true }))).toEqual([]);
   });
 
   test("complete parallel DB to DB passes", () => {

@@ -12,7 +12,7 @@ One entry per field, in file order:
 | description | yes | Korean description, written as the field Javadoc |
 | length | fixed-length only | byte length, > 0 |
 
-CSV also has `has_header` (true when the first line is a header).
+A CSV file to read also needs `has_header` (true when the first line is a header); always ask when it is not known. The step skips `has_header ? 1 : 0` lines itself, replacing BaseCsvFileReader's built-in skip.
 
 ## Layout file
 When the user gives a layout file (md table, csv, txt, ...), read it and build the field list from it.

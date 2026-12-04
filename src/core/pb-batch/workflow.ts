@@ -216,8 +216,15 @@ function noteBashChanges(session: BatchSession): void {
   for (const file of before.keys()) if (!after.has(file)) session.outOfPlan.add(`${file} (bash로 삭제)`);
 }
 
-function sameInputs(a: Partial<BatchPlanInputs>, b: Partial<BatchPlanInputs> | undefined): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+/** Same plan inputs, ignoring key order and how the file paths were written. */
+function sameInputs(cwd: string, a: Partial<BatchPlanInputs>, b: Partial<BatchPlanInputs> | undefined): boolean {
+  const canon = (v: Partial<BatchPlanInputs> | undefined): string => {
+    const files = (Array.isArray(v?.files) ? v.files : []).map((f) => normalizePath(cwd, String(f).trim())).sort();
+    const sorted = (x: unknown): unknown =>
+      Array.isArray(x) ? x.map(sorted) : x && typeof x === "object" ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted((x as Record<string, unknown>)[k])])) : x;
+    return JSON.stringify(sorted({ ...v, files }));
+  };
+  return canon(a) === canon(b);
 }
 
 /** Problems with the planned file list: every expected file once, inside the package, nothing else. */
@@ -362,7 +369,7 @@ export function completeStage(sessionId: string, input: BatchStageInput): string
 
   switch (session.stage) {
     case "plan": {
-      const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session.inputs);
+      const inputsChanged = input.inputs !== undefined && !sameInputs(session.cwd, input.inputs, session.inputs);
       const reworded = input.note !== session.plan && !input.user_approved;
       if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) return submitPlan(session, input);
       if (!session.plan || session.planAt === undefined) return "Rejected: no plan is recorded yet. Call again with `note` = the full plan text you showed the user, plus `inputs`. Do not repeat a call without `note`.";

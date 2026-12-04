@@ -31,7 +31,7 @@ const INPUTS: BatchPlanInputs = {
   package_path: "x.batch",
   writer_statement_id: "x.batch.mapper.SampleMapper.insertSample",
   db_dto: "x.batch.model.dto.SampleDto",
-  layout: { dto_name: "SampleFileDto", format: "csv", fields: [{ name: "field0", java_type: "String", description: "d" }] },
+  layout: { dto_name: "SampleFileDto", format: "csv", has_header: false, fields: [{ name: "field0", java_type: "String", description: "d" }] },
   files: [JOB, STEP, DTO],
 };
 let cwd: string;
@@ -145,6 +145,14 @@ describe("plan gate", () => {
     expect(gateTool(SID, "read", { filePath: "x" })).toContain("END YOUR TURN");
     for (let i = 1; i < MAX_WAIT_CALLS; i++) gateTool(SID, "read", {});
     expect(takeAbortRequest(SID)).toBe(true);
+  });
+
+  test("approving with the same note and inputs again does not resubmit", () => {
+    const sent = { ...INPUTS, files: [JOB.replace(/\//g, "\\"), path.join(cwd, STEP), `./${DTO}`] };
+    submit(sent);
+    noteUserMessage(SID, Date.now() + 1);
+    done({ stage: "plan", note: "the plan", inputs: { ...sent, files: [...sent.files].reverse() }, user_approved: true });
+    expect(getSession(SID)!.stage).toBe("execute");
   });
 
   test("approval needs a real user message", () => {
