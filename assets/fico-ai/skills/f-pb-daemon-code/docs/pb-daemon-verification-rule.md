@@ -27,7 +27,7 @@ Verify only the three files created in this run (`{ServiceId}In`, `{ServiceId}Ou
 
 | Placeholder | Replace With | Source |
 |-------------|--------------|--------|
-| `{PackagePath}` | Daemon module base package (e.g. `kr.co.koscom.pb.on.stk.ord.daemon`) | Project structure |
+| `{PackagePath}` | Daemon module base package, from the current project (e.g. `{basePackage}.daemon`) | Project structure |
 | `{ServiceId}` | Service ID (uppercase) | fico-mcp |
 | `{ServiceKoreanName}` | Service Korean name | fico-mcp |
 | `{ServiceDescription}` | Service description | fico-mcp |

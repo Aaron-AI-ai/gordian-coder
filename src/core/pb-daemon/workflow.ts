@@ -105,7 +105,7 @@ export const STAGES: Record<DaemonStageId, Stage> = {
 export const REQUIRED_INPUTS = {
   program_id: "Program ID (Service ID); only the user can give this",
   group_name: "FICO group holding the program; look it up in fico://all-programs, ask the user if it is not found",
-  package_path: "Base package of the -daemon module (e.g. kr.co.koscom.pb.on.stk.ord.daemon); from project analysis",
+  package_path: "Base package of the -daemon module (e.g. {basePackage}.daemon); from project analysis",
   files: "The three files to create ({Id}In.java, {Id}Out.java, {Id}Service.java) as project-relative paths; execute may write nothing else",
 } as const;
 

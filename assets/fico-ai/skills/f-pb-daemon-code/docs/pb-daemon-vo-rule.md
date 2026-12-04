@@ -10,7 +10,7 @@ The mapping rules are the online rules (`f-pb-fixed-online-code`), with these di
 | Field description | `@Schema(description = ...)` | Field Javadoc `/** {Description} */` (no `@Schema`) |
 | Class annotations | `@Data @NoArgsConstructor @Schema` | `@Data @Builder @NoArgsConstructor @AllArgsConstructor` |
 
-Reference: `SONAS001In` in the example project.
+Reference: `{ServiceId}In` in `docs/daemon-project-context.md`.
 
 ## Naming Convention
 - **Input VO**: `{ServiceId}In.java`, **Output VO**: `{ServiceId}Out.java`
