@@ -23,7 +23,7 @@ online·daemon과 같은 역할 분담으로 옮긴다: 규칙·템플릿은 스
 **비목표**
 - SQL 작성 (`/f-sql-query-gen`의 일), 실제 DB 실행
 - Service·Controller에서 Mapper 호출 코드
-- 스키마 조회 강제 (사용자 결정: 권장만. DB 접속이 없는 환경에서도 동작)
+- 스키마 조회의 플러그인 강제 (사용자 결정: 지침으로 fico-mcp 연동, 안 되면 사용자에게 질문)
 
 **반목표** (동작해도 실패로 본다)
 - plan에 없는 파일 수정, 기존 메서드·import·SQL 매핑 삭제
@@ -34,7 +34,7 @@ online·daemon과 같은 역할 분담으로 옮긴다: 규칙·템플릿은 스
 
 | 항목 | 결정 |
 |---|---|
-| 스키마 조회 | 권장만 (플러그인 강제 없음) |
+| 스키마 조회 | fico-mcp로 dbms·테이블 컬럼 타입 조회. 연동 안 되면 애매한 것(dbms, 컬럼·바인드 타입)을 사용자에게 묻고 턴 종료. 플러그인 강제는 없음 |
 | 기존 파일 | 기존 Mapper에 메서드 추가 허용, 보존 검사. DTO가 이미 있으면 plan 거부 |
 | XML 위치 | `dbms`에 맞는 디렉터리만 (`oracle` ↔ `postgres`) |
 | 모듈 | 모든 모듈(online/daemon/batch …). `module` 필수 입력, 없으면 질문 |
@@ -51,7 +51,7 @@ plan → execute → verify ─pass→ report (세션 종료)
 ### plan (쓰기·bash 차단, 사용자 승인 필요)
 1. 요청에 대상 모듈이 없으면 묻고 턴 종료. SQL이 없거나 틀렸으면 묻고 턴 종료.
 2. 스킬 로드, `docs/db-access-rule.md`와 `rules/pb-comment-template.md` 읽기.
-3. 쿼리 유형 판정, 메서드 이름 결정. `fico://databases`로 `dbms` 확인(모르면 사용자에게), 가능하면 테이블 스키마 조회로 DTO 타입 결정.
+3. 쿼리 유형 판정, 메서드 이름 결정. `fico://databases`로 `dbms`, SQL의 모든 테이블 `.../tables/{table}/info`로 DTO 타입 결정. fico-mcp 연동이 안 되거나 테이블이 없으면 애매한 것을 사용자에게 한 번에 묻고 턴 종료.
 4. 모듈의 `mapper/`, `model/dto/`, `src/main/resources/mapper/<db>/…` 확인, 기존 Mapper가 있으면 추가, 없으면 신규.
 5. `note` + `inputs` 제출.
 

@@ -95,6 +95,9 @@ describe("stage graph", () => {
     expect(guide).toContain("f_db_access_mapper_gen_stage");
     expect(STAGES.plan.steps[0]).toContain("module");
     expect(STAGES.plan.steps[0]).toContain("END YOUR TURN");
+    const plan = STAGES.plan.steps.join("\n");
+    expect(plan).toContain("fico://databases/{db_id}/tables/{table}/info");
+    expect(plan).toMatch(/not connected.*ask the user.*END YOUR TURN/);
   });
 });
 
