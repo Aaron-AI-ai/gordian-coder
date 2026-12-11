@@ -167,6 +167,20 @@ describe("plan gate", () => {
     expect(takeAbortRequest(SID)).toBe(true);
   });
 
+  test("approving with a reworded note and only some inputs approves the recorded plan (on-stk-ord stall)", () => {
+    submit(INPUTS);
+    noteUserMessage(SID, Date.now() + 1);
+    const res = done({ stage: "plan", note: "short restatement", user_approved: true, inputs: { dbms: "postgresql", files: INPUTS.files } as never });
+    expect(res).toContain("Current stage: execute");
+  });
+
+  test("a partial revision changes only the named field", () => {
+    submit(INPUTS);
+    const ora = XML.replace("/postgres/", "/oracle/");
+    expect(done({ stage: "plan", note: "now oracle", inputs: { dbms: "oracle", files: [MAPPER, PARAM, RESULT, ora] } as never })).toStartWith("Plan recorded");
+    expect(getSession(SID)!.inputs!.method_name).toBe("selectOrders");
+  });
+
   test("approval needs a real user message", () => {
     submit(INPUTS);
     expect(done({ stage: "plan", user_approved: true })).toContain("has not replied");

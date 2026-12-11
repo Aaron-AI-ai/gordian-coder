@@ -35,6 +35,18 @@ export function takeAbort(s: PlanGateState): boolean {
   return true;
 }
 
+/**
+ * The `inputs` of a later plan call laid over the recorded ones. Models often
+ * repeat only some fields when approving or revising; a field they leave out
+ * (undefined, null, "" or []) keeps its recorded value instead of reading as
+ * a change that re-plans and then fails for missing fields.
+ */
+export function overlayInputs<T extends object>(given: Partial<T> | undefined, recorded: T | undefined): Partial<T> | undefined {
+  if (given === undefined || recorded === undefined) return given;
+  const named = Object.entries(given).filter(([, v]) => v !== undefined && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0));
+  return { ...recorded, ...Object.fromEntries(named) } as Partial<T>;
+}
+
 /** Per-session workflow state, bounded: past `max` the oldest session is dropped; restarting a session replaces it. */
 export class SessionStore<S> extends Map<string, S> {
   constructor(private readonly max: number) {

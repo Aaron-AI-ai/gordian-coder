@@ -14,7 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { MAPPER_SKILL_NAME, MCP_SERVER } from "../pb-online/names";
-import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort } from "../plan-gate";
+import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, overlayInputs } from "../plan-gate";
 import { type Stage, WRITES, snapshotFiles, targetsOf, toRelative } from "../pb-online/workflow";
 import { type MapperTarget, type QueryType, QUERY_TYPES, checkMapperFile, dtoBase, isSelect } from "./mapper-check";
 
@@ -417,6 +417,8 @@ export function completeStage(sessionId: string, input: MapperStageInput): strin
 
   switch (session.stage) {
     case "plan": {
+      const given = overlayInputs(input.inputs, session.inputs);
+      if (given !== undefined) input = { ...input, inputs: given };
       const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session.inputs);
       const reworded = input.note !== session.plan && !input.user_approved;
       if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) return submitPlan(session, input);

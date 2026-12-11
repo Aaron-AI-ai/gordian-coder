@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_WAIT_CALLS, awaitingReply, noteReply, takeAbort, type PlanGateState } from "../plan-gate";
+import { MAX_WAIT_CALLS, awaitingReply, noteReply, overlayInputs, takeAbort, type PlanGateState } from "../plan-gate";
 
 const fresh = (): PlanGateState => ({ stage: "plan", awaitingCalls: 0 });
 
@@ -25,5 +25,21 @@ describe("plan-gate", () => {
     const s = { ...fresh(), awaitingCalls: MAX_WAIT_CALLS };
     expect(takeAbort(s)).toBe(true);
     expect(takeAbort(s)).toBe(false);
+  });
+});
+
+describe("overlayInputs", () => {
+  const recorded = { module: "m-online", dbms: "postgresql", files: ["a.java", "b.xml"] };
+  test("a partial repeat keeps the recorded fields it does not name", () => {
+    expect(overlayInputs({ dbms: "postgresql", files: ["b.xml", "a.java"] }, recorded)).toEqual({ ...recorded, files: ["b.xml", "a.java"] });
+  });
+  test("a named field replaces the recorded one; undefined, null, empty string and empty list name nothing", () => {
+    expect(overlayInputs({ module: "x-online", dbms: undefined, files: [] }, recorded)).toEqual({ ...recorded, module: "x-online" });
+    expect(overlayInputs({ module: "", dbms: null as unknown as string }, recorded)).toEqual(recorded);
+  });
+  test("without a recorded plan the given inputs pass through", () => {
+    const given = { dbms: "oracle" };
+    expect(overlayInputs(given, undefined)).toBe(given);
+    expect(overlayInputs(undefined, recorded)).toBeUndefined();
   });
 });

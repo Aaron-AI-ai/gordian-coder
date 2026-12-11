@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { UNIT_TEST_SKILL_NAME } from "../pb-online/names";
-import { MAX_WAIT_CALLS, awaitingReply, noteReply, takeAbort, type PlanGateState, SessionStore } from "../plan-gate";
+import { MAX_WAIT_CALLS, awaitingReply, noteReply, takeAbort, type PlanGateState, SessionStore, overlayInputs } from "../plan-gate";
 import { newPlanDocState, planDocGuide, readPlanDocInputs, writePlanDoc, type PlanDocState, type PlanDocStatus } from "../plan-doc";
 import { isFullyCovered, readCoverage, readFailedDetails, readTestRun, type FailedTest, type TestRun, type FileCoverage } from "./coverage";
 import { checkTestSource, testMethodBodies, testMethodNames } from "./test-check";
@@ -721,6 +721,8 @@ export function completeStage(sessionId: string, input: StageInput): string {
   switch (session.stage) {
     case "plan": {
       // Same rule as pb-online: changed inputs always re-plan; a reworded note only when it is not an approval.
+      const given = overlayInputs(input.inputs, session.inputs);
+      if (given !== undefined) input = { ...input, inputs: given };
       const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session);
       const reworded = input.note !== session.plan && !input.user_approved;
       if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) {

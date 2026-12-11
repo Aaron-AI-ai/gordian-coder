@@ -15,7 +15,7 @@ import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { checkSkeleton } from "./skeleton-check";
 import { MCP_SERVER, SKILL_NAME } from "./names";
-import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort } from "../plan-gate";
+import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, overlayInputs } from "../plan-gate";
 
 export { MCP_SERVER, SKILL_NAME };
 
@@ -563,6 +563,8 @@ export function completeStage(sessionId: string, input: StageInput): string {
     case "plan": {
       // Changed inputs always make a new plan. A reworded note only does when it is not an approval:
       // models restate the plan when approving, and that must not send the user back to approve again.
+      const given = overlayInputs(input.inputs, session.inputs);
+      if (given !== undefined) input = { ...input, inputs: given };
       const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session.inputs);
       const reworded = input.note !== session.plan && !input.user_approved;
       if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) return submitPlan(session, input);

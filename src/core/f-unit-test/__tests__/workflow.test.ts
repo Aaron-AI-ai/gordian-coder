@@ -262,6 +262,13 @@ describe("plan", () => {
     expect(md).toContain(TEST_FILE);
   });
 
+  test("approving with a reworded note and only some inputs approves the recorded plan", () => {
+    done({ stage: "plan", note: "the plan", inputs: okPlan() });
+    noteUserMessage(SID, Date.now() + 1);
+    done({ stage: "plan", note: "short restatement", inputs: { files: [TEST_FILE] } as unknown as PlanInputs, user_approved: true });
+    expect(session().stage).toBe("execute");
+  });
+
   test("approval marks plan.md approved and points execute at it", () => {
     done({ stage: "plan", note: "the plan", inputs: okPlan() });
     noteUserMessage(SID, Date.now() + 1);
