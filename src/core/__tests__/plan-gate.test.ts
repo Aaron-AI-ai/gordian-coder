@@ -114,4 +114,25 @@ describe("planStage", () => {
     noteReply(s, 200);
     expect(planStage(s, {}, hooks(s))).toContain("pass user_approved=true");
   });
+
+  test("a rejected plan's inputs are kept: the next call only has to add what was missing", () => {
+    const s = fresh();
+    const seen: Array<Partial<In> | undefined> = [];
+    const rejecting = {
+      sameInputs: () => false,
+      submit: (call: PlanCall<In>) => {
+        seen.push(call.inputs);
+        if (!call.inputs?.module || !call.inputs.files?.length) return "Rejected: incomplete";
+        s.plan = call.note;
+        s.inputs = call.inputs as In;
+        s.planAt = 100;
+        return "Plan recorded.";
+      },
+      approve: () => "Plan approved.",
+    };
+    expect(planStage(s, { note: "p", inputs: { module: "x-batch" } }, rejecting)).toBe("Rejected: incomplete");
+    expect(planStage(s, { note: "p", inputs: { files: ["A.java"] } }, rejecting)).toBe("Plan recorded.");
+    expect(seen[1]).toEqual({ module: "x-batch", files: ["A.java"] });
+    expect(s.draftInputs).toBeUndefined();
+  });
 });

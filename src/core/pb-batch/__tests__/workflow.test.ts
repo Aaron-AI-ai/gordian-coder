@@ -162,6 +162,16 @@ describe("plan gate", () => {
     expect(getSession(SID)!.stage).toBe("execute");
   });
 
+  test("a rejected plan keeps its fields: resending only db_dto asks only for what is still missing (on-stk-ord loop)", () => {
+    const { db_dto, layout, ...rest } = INPUTS;
+    expect(submit(rest)).toContain("db_dto");
+    const out = submit({ db_dto, files: INPUTS.files } as typeof INPUTS);
+    expect(out).toContain("layout");
+    expect(out).not.toContain("job_name");
+    expect(submit({ layout, files: [...INPUTS.files, ...INPUTS.files] } as typeof INPUTS)).toContain("Plan recorded");
+    expect(getSession(SID)!.inputs!.files).toHaveLength(INPUTS.files.length);
+  });
+
   test("approval needs a real user message", () => {
     submit(INPUTS);
     expect(done({ stage: "plan", user_approved: true })).toContain("not replied");

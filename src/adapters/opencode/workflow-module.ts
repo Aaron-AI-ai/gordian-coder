@@ -13,6 +13,12 @@ export const MAX_IDLE_RESUMES = 3;
 /** The same tool call rejected this many times in a row aborts the turn (the model is not reading the rejection). */
 export const MAX_REPEATED_REJECTIONS = 3;
 
+/** The same tool rejected this many times in a row, whatever the args, also aborts (a model varying its call but not fixing it). */
+export const MAX_REJECTION_STREAK = 5;
+
+/** A turn the plugin stopped for looping is resumed this many times per user message, with the rejection it kept ignoring. */
+export const MAX_LOOP_RECOVERIES = 1;
+
 export interface StageWorkflow<S extends { stage: string }> {
   COMMAND_NAME: string;
   COMMAND_DESCRIPTION: string;
@@ -47,6 +53,12 @@ interface IdleState {
   /** Last rejected call (tool + args + result) and how many times in a row it came back. */
   rejectedKey?: string;
   rejectedRuns?: number;
+  /** Rejections of the same tool in a row, whatever the args. */
+  rejectedTool?: string;
+  toolRuns?: number;
+  /** The plugin stopped a looping turn on this rejection; the next idle resumes once with it. */
+  recoverFrom?: string;
+  recoveries: number;
 }
 
 type WorkflowHooks = Required<Pick<OpenCodeModule, "config" | "commandBefore" | "toolBefore" | "toolAfter" | "systemTransform" | "event">>;
@@ -67,7 +79,7 @@ export function workflowHooks<S extends { stage: string }>(
     let st = idle.get(sessionID);
     if (!st) {
       // ponytail: one small entry per session that ever touched this workflow; bounded by real session count.
-      st = { resumes: 0, progressed: false, waiting: false, aborted: false, off: false, injecting: false };
+      st = { resumes: 0, progressed: false, waiting: false, aborted: false, off: false, injecting: false, recoveries: 0 };
       idle.set(sessionID, st);
     }
     return st;
@@ -117,15 +129,19 @@ export function workflowHooks<S extends { stage: string }>(
     // Any workflow state can loop on a rejection (e.g. a plan call without `note`), not only a waiting plan.
     if (!(output ?? "").startsWith("Rejected")) {
       const prev = idle.get(sessionID);
-      if (prev) Object.assign(prev, { rejectedKey: undefined, rejectedRuns: 0 });
+      if (prev) Object.assign(prev, { rejectedKey: undefined, rejectedRuns: 0, rejectedTool: undefined, toolRuns: 0 });
       return;
     }
     const st = idleState(sessionID);
     const key = `${toolName}\0${JSON.stringify(args ?? {})}\0${output}`;
     st.rejectedRuns = key === st.rejectedKey ? (st.rejectedRuns ?? 0) + 1 : 1;
     st.rejectedKey = key;
-    if (st.rejectedRuns < MAX_REPEATED_REJECTIONS) return;
-    Object.assign(st, { rejectedKey: undefined, rejectedRuns: 0 });
+    st.toolRuns = toolName === st.rejectedTool ? (st.toolRuns ?? 0) + 1 : 1;
+    st.rejectedTool = toolName;
+    if (st.rejectedRuns < MAX_REPEATED_REJECTIONS && st.toolRuns < MAX_REJECTION_STREAK) return;
+    Object.assign(st, { rejectedKey: undefined, rejectedRuns: 0, rejectedTool: undefined, toolRuns: 0 });
+    // A plan waiting for the user is a person's turn: stop, never re-drive it.
+    if (!/has not replied yet/.test(output ?? "")) st.recoverFrom = `${toolName}: ${output}`;
     abortTurn(sessionID);
   };
 
@@ -133,12 +149,25 @@ export function workflowHooks<S extends { stage: string }>(
     const st = idle.get(sessionID);
     if (st && messageId !== st.lastUserMessageId) {
       st.lastUserMessageId = messageId;
-      if (st.injecting) Object.assign(st, { injecting: false, resumeMessageId: messageId });
-      else Object.assign(st, { resumes: 0, progressed: false, waiting: false, aborted: false });
+      // Our own resume prompt: we chose to continue, so a late abort event of the stopped turn no longer counts.
+      if (st.injecting) Object.assign(st, { injecting: false, resumeMessageId: messageId, aborted: false });
+      else Object.assign(st, { resumes: 0, progressed: false, waiting: false, aborted: false, recoveries: 0, recoverFrom: undefined });
     }
     // Our own resume prompt is neither a user reply (plan approval) nor a reset.
     if (st?.resumeMessageId !== undefined && messageId === st.resumeMessageId) return;
     wf.noteUserMessage(sessionID, createdAt);
+  };
+
+  /** Sends our own prompt to re-drive the session; the user message it creates is not a reply. */
+  const inject = async (sessionID: string, text: string): Promise<void> => {
+    const st = idleState(sessionID);
+    Object.assign(st, { progressed: false, waiting: false, injecting: true });
+    try {
+      await input.client.session.promptAsync({ path: { id: sessionID }, body: { parts: [{ type: "text", text }] } });
+    } catch (err) {
+      st.injecting = false;
+      console.error(`[gordian-coder] ${wf.COMMAND_NAME} auto-resume(${sessionID}) failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   };
 
   /**
@@ -152,7 +181,24 @@ export function workflowHooks<S extends { stage: string }>(
     const session = wf.getSession(sessionID);
     if (!session) return;
     const st = idleState(sessionID);
-    if (st.off || st.aborted) return;
+    if (st.off) return;
+    if (st.recoverFrom !== undefined) {
+      const rejection = st.recoverFrom;
+      st.recoverFrom = undefined;
+      if (st.recoveries < MAX_LOOP_RECOVERIES) {
+        st.recoveries++;
+        st.aborted = false;
+        await inject(
+          sessionID,
+          `[gordian-coder] Loop stopped: the same call kept being rejected, so the plugin ended that turn. The last rejection was:\n${rejection}\n\n` +
+            `Do not send that call again. Change exactly what the rejection names; plan inputs you already sent are kept, so send only the missing or wrong fields, each once. ` +
+            `If the rejection needs something only the user can give, ask the user in plain text, call no tool and END YOUR TURN.\n\n` +
+            wf.renderStageGuide(session.stage, session),
+        );
+        return;
+      }
+    }
+    if (st.aborted) return;
     if (wf.FINAL_STAGE !== undefined && session.stage === wf.FINAL_STAGE) return;
     const personMustAct = st.waiting || (session.stage === "plan" && (session as { planAt?: number }).planAt !== undefined);
     if (st.stage !== session.stage) Object.assign(st, { stage: session.stage, resumes: 0 });
@@ -164,9 +210,6 @@ export function workflowHooks<S extends { stage: string }>(
     }
     if (!last.printedToolCall && (personMustAct || (st.resumes > 0 && !st.progressed))) return;
     st.resumes++;
-    st.progressed = false;
-    st.waiting = false;
-    st.injecting = true;
     const printed = last.printedToolCall
       ? `Your last tool call was printed as text (raw tool-call markup), so it never ran. Call the tool through the tool interface instead, each parameter once, with valid JSON values. `
       : "";
@@ -175,12 +218,7 @@ export function workflowHooks<S extends { stage: string }>(
       printed +
       `Continue from where you stopped with the next tool call. Only if you asked the user a question and need the answer, call no tool and END YOUR TURN.\n\n` +
       wf.renderStageGuide(session.stage, session);
-    try {
-      await input.client.session.promptAsync({ path: { id: sessionID }, body: { parts: [{ type: "text", text }] } });
-    } catch (err) {
-      st.injecting = false;
-      console.error(`[gordian-coder] ${wf.COMMAND_NAME} auto-resume(${sessionID}) failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    await inject(sessionID, text);
   };
 
   const event: NonNullable<Hooks["event"]> = async ({ event }) => {

@@ -247,7 +247,7 @@ function submitPlan(session: BatchSession, input: BatchStageInput): string {
   const problems = inputProblems(input.inputs);
   if (problems.length > 0) return `Rejected: the plan inputs are incomplete.\n${problems.map((p) => `- ${p}`).join("\n")}\n${ASK}`;
   const inputs = input.inputs as BatchPlanInputs;
-  const files = inputs.files.map((f) => normalizePath(session.cwd, f.trim()));
+  const files = [...new Set(inputs.files.map((f) => normalizePath(session.cwd, f.trim())))];
   const outside = files.filter((f) => f === ".." || f.startsWith("../") || path.isAbsolute(f));
   if (outside.length > 0) return `Rejected: every file must be inside the project: ${outside.join(", ")}.`;
   const layout = fileProblems(inputs, files);
