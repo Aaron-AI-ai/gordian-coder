@@ -47,6 +47,50 @@ export function overlayInputs<T extends object>(given: Partial<T> | undefined, r
   return { ...recorded, ...Object.fromEntries(named) } as Partial<T>;
 }
 
+/** The plan fields every stage workflow session keeps. */
+export interface PlanSession<I> extends PlanGateState {
+  plan?: string;
+  inputs?: I;
+}
+
+/** The plan fields of a stage call. */
+export interface PlanCall<I> {
+  note?: string;
+  inputs?: Partial<I>;
+  user_approved?: boolean;
+}
+
+/** What differs between the stage workflows; the plan stage itself is the same for all of them. */
+export interface PlanStageHooks<I, C extends PlanCall<I>> {
+  /** True when `given` (already laid over the recorded inputs) is the recorded plan's inputs. */
+  sameInputs(given: Partial<I>): boolean;
+  /** Records a new or revised plan; `inputsChanged` is false when only the note changed. */
+  submit(call: C, inputsChanged: boolean): string;
+  /** The user approved the recorded plan: move to the next stage. */
+  approve(): string;
+}
+
+/**
+ * The plan stage shared by every stage workflow (new commands get every fix here):
+ * fields left out of `inputs` keep their recorded values; changed inputs always
+ * re-plan; a reworded note re-plans only when it is not an approval (models restate
+ * the plan when approving); approval needs a real user reply after the plan.
+ */
+export function planStage<I extends object, C extends PlanCall<I>>(session: PlanSession<I>, call: C, hooks: PlanStageHooks<I, C>): string {
+  const given = overlayInputs(call.inputs, session.inputs);
+  if (given !== undefined) call = { ...call, inputs: given };
+  const inputsChanged = call.inputs !== undefined && !hooks.sameInputs(call.inputs);
+  const reworded = call.note !== session.plan && !call.user_approved;
+  if (call.note !== undefined && (!session.plan || inputsChanged || reworded)) return hooks.submit(call, inputsChanged);
+  if (!session.plan || session.planAt === undefined) return "Rejected: no plan is recorded yet. Call again with `note` = the full plan text you showed the user, plus `inputs`. Do not repeat a call without `note`.";
+  if (awaitingReply(session)) {
+    session.awaitingCalls += 1;
+    return "Rejected: the plan is recorded and the user has not replied yet. Do not call any tool. END YOUR TURN now.";
+  }
+  if (!call.user_approved) return "Rejected: pass user_approved=true once the user approved, or a revised `note`.";
+  return hooks.approve();
+}
+
 /** Per-session workflow state, bounded: past `max` the oldest session is dropped; restarting a session replaces it. */
 export class SessionStore<S> extends Map<string, S> {
   constructor(private readonly max: number) {

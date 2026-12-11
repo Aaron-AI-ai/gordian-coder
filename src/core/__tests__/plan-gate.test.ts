@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { MAX_WAIT_CALLS, awaitingReply, noteReply, overlayInputs, takeAbort, type PlanGateState } from "../plan-gate";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { MAX_WAIT_CALLS, awaitingReply, noteReply, overlayInputs, planStage, takeAbort, type PlanCall, type PlanGateState, type PlanSession } from "../plan-gate";
 
 const fresh = (): PlanGateState => ({ stage: "plan", awaitingCalls: 0 });
 
@@ -41,5 +41,77 @@ describe("overlayInputs", () => {
     const given = { dbms: "oracle" };
     expect(overlayInputs(given, undefined)).toBe(given);
     expect(overlayInputs(undefined, recorded)).toBeUndefined();
+  });
+});
+
+describe("planStage", () => {
+  type In = { module: string; files: string[] };
+  const recorded: In = { module: "x-batch", files: ["A.java"] };
+  let log: string[];
+  const hooks = (s: PlanSession<In>) => ({
+    sameInputs: (given: Partial<In>) => JSON.stringify(given) === JSON.stringify(s.inputs),
+    submit: (call: PlanCall<In>, changed: boolean) => {
+      log.push(`submit changed=${changed} inputs=${JSON.stringify(call.inputs)}`);
+      s.plan = call.note;
+      s.inputs = call.inputs as In;
+      s.planAt = 100;
+      return "Plan recorded.";
+    },
+    approve: () => {
+      log.push("approve");
+      return "Plan approved.";
+    },
+  });
+  const fresh = (): PlanSession<In> => ({ stage: "plan", awaitingCalls: 0 });
+  const recordedSession = (): PlanSession<In> => ({ stage: "plan", awaitingCalls: 0, plan: "the plan", inputs: recorded, planAt: 100 });
+
+  beforeEach(() => {
+    log = [];
+  });
+
+  test("the first note records the plan", () => {
+    const s = fresh();
+    expect(planStage(s, { note: "the plan", inputs: recorded }, hooks(s))).toBe("Plan recorded.");
+    expect(log).toEqual([`submit changed=true inputs=${JSON.stringify(recorded)}`]);
+  });
+
+  test("a call without a recorded plan is rejected", () => {
+    const s = fresh();
+    expect(planStage(s, { user_approved: true }, hooks(s))).toContain("no plan is recorded yet");
+  });
+
+  test("approval waits for a user reply and counts the refused calls", () => {
+    const s = recordedSession();
+    expect(planStage(s, { user_approved: true }, hooks(s))).toContain("END YOUR TURN");
+    expect(s.awaitingCalls).toBe(1);
+    noteReply(s, 200);
+    expect(planStage(s, { user_approved: true }, hooks(s))).toBe("Plan approved.");
+  });
+
+  test("an approval with a reworded note and only some inputs approves the recorded plan", () => {
+    const s = recordedSession();
+    noteReply(s, 200);
+    expect(planStage(s, { note: "short restatement", inputs: { files: ["A.java"] }, user_approved: true }, hooks(s))).toBe("Plan approved.");
+    expect(log).toEqual(["approve"]);
+  });
+
+  test("changed inputs re-plan even with user_approved", () => {
+    const s = recordedSession();
+    noteReply(s, 200);
+    planStage(s, { note: "the plan", inputs: { files: ["B.java"] }, user_approved: true }, hooks(s));
+    expect(log).toEqual([`submit changed=true inputs=${JSON.stringify({ ...recorded, files: ["B.java"] })}`]);
+  });
+
+  test("a reworded note without approval re-plans", () => {
+    const s = recordedSession();
+    noteReply(s, 200);
+    planStage(s, { note: "revised plan" }, hooks(s));
+    expect(log).toEqual(["submit changed=false inputs=undefined"]);
+  });
+
+  test("after the reply, a call without approval or a new note is rejected", () => {
+    const s = recordedSession();
+    noteReply(s, 200);
+    expect(planStage(s, {}, hooks(s))).toContain("pass user_approved=true");
   });
 });

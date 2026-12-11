@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { DAEMON_SKILL_NAME, MCP_SERVER } from "../pb-online/names";
-import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, overlayInputs } from "../plan-gate";
+import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
 import {
   EMPTY_IO_MESSAGE,
   type Stage,
@@ -408,18 +408,11 @@ export function completeStage(sessionId: string, input: DaemonStageInput): strin
 
   switch (session.stage) {
     case "plan": {
-      const given = overlayInputs(input.inputs, session.inputs);
-      if (given !== undefined) input = { ...input, inputs: given };
-      const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session.inputs);
-      const reworded = input.note !== session.plan && !input.user_approved;
-      if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) return submitPlan(session, input);
-      if (!session.plan || session.planAt === undefined) return "Rejected: no plan is recorded yet. Call again with `note` = the full plan text you showed the user, plus `inputs`. Do not repeat a call without `note`.";
-      if (awaitingReply(session)) {
-        session.awaitingCalls += 1;
-        return "Rejected: the plan is recorded and the user has not replied yet. Do not call any tool. END YOUR TURN now.";
-      }
-      if (!input.user_approved) return "Rejected: pass user_approved=true once the user approved, or a revised `note`.";
-      return advance(session, "execute", "Plan approved.");
+      return planStage(session, input, {
+        sameInputs: (given) => sameInputs(given, session.inputs),
+        submit: (call) => submitPlan(session, call),
+        approve: () => advance(session, "execute", "Plan approved."),
+      });
     }
     case "execute":
       if (session.touched.size === 0) return "Rejected: no file has been written yet.";

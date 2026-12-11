@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { UNIT_TEST_SKILL_NAME } from "../pb-online/names";
-import { MAX_WAIT_CALLS, awaitingReply, noteReply, takeAbort, type PlanGateState, SessionStore, overlayInputs } from "../plan-gate";
+import { MAX_WAIT_CALLS, awaitingReply, noteReply, takeAbort, type PlanGateState, SessionStore, planStage } from "../plan-gate";
 import { newPlanDocState, planDocGuide, readPlanDocInputs, writePlanDoc, type PlanDocState, type PlanDocStatus } from "../plan-doc";
 import { isFullyCovered, readCoverage, readFailedDetails, readTestRun, type FailedTest, type TestRun, type FileCoverage } from "./coverage";
 import { checkTestSource, testMethodBodies, testMethodNames } from "./test-check";
@@ -720,34 +720,28 @@ export function completeStage(sessionId: string, input: StageInput): string {
 
   switch (session.stage) {
     case "plan": {
-      // Same rule as pb-online: changed inputs always re-plan; a reworded note only when it is not an approval.
-      const given = overlayInputs(input.inputs, session.inputs);
-      if (given !== undefined) input = { ...input, inputs: given };
-      const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session);
-      const reworded = input.note !== session.plan && !input.user_approved;
-      if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) {
-        const out = submitPlan(session, input, session.baselineLocked);
-        // An approval call that also carried a changed plan re-records it; say so, or the model repeats the same call.
-        return input.user_approved && out.startsWith("Plan recorded")
-          ? `${out}\nYou sent user_approved=true together with a ${inputsChanged ? "changed `inputs`" : "changed `note`"}, so this is a NEW plan and the user has to approve it again. When the user approves, call ${STAGE_TOOL} with ONLY stage "plan" and user_approved=true: no note, no inputs.`
-          : out;
-      }
-      if (!session.plan || session.planAt === undefined) return "Rejected: no plan is recorded yet. Call again with `note` = the full plan text you showed the user, plus `inputs`. Do not repeat a call without `note`.";
-      if (awaitingReply(session)) {
-        session.awaitingCalls += 1;
-        return "Rejected: the plan is recorded and the user has not replied yet. Do not call any tool. END YOUR TURN now.";
-      }
-      if (!input.user_approved) return "Rejected: pass user_approved=true once the user approved, or a revised `note`.";
-      // The run follows plan.md: the user may have edited its inputs before approving.
-      const fromDoc = readPlanDocInputs(session.cwd, session);
-      if ("error" in fromDoc) return `Rejected: cannot read the approved plan: ${fromDoc.error}. Tell the user what is wrong with the file (or ask them to approve again after fixing it) and END YOUR TURN.`;
-      if (!sameInputs(fromDoc.inputs as Partial<PlanInputs>, session)) {
-        const edited = submitPlan(session, { stage: "plan", note: session.plan, inputs: fromDoc.inputs as Partial<PlanInputs> }, session.baselineLocked);
-        if (!edited.startsWith("Plan recorded")) return `Rejected: the user's edit of ${session.planDoc} is not a valid plan:\n${edited}\nShow this to the user and END YOUR TURN.`;
-        session.planHistory.push(`- rev ${session.planRevision}: 사용자 직접 수정 반영`);
-      }
-      const doc = savePlanDoc(session, "승인됨", "승인");
-      return advance(session, "execute", `Plan approved. Work from the approved plan in ${doc}.`);
+      return planStage(session, input, {
+        sameInputs: (given) => sameInputs(given, session),
+        submit: (call, inputsChanged) => {
+          const out = submitPlan(session, call, session.baselineLocked);
+          // An approval call that also carried a changed plan re-records it; say so, or the model repeats the same call.
+          return call.user_approved && out.startsWith("Plan recorded")
+            ? `${out}\nYou sent user_approved=true together with a ${inputsChanged ? "changed `inputs`" : "changed `note`"}, so this is a NEW plan and the user has to approve it again. When the user approves, call ${STAGE_TOOL} with ONLY stage "plan" and user_approved=true: no note, no inputs.`
+            : out;
+        },
+        approve: () => {
+          // The run follows plan.md: the user may have edited its inputs before approving.
+          const fromDoc = readPlanDocInputs(session.cwd, session);
+          if ("error" in fromDoc) return `Rejected: cannot read the approved plan: ${fromDoc.error}. Tell the user what is wrong with the file (or ask them to approve again after fixing it) and END YOUR TURN.`;
+          if (!sameInputs(fromDoc.inputs as Partial<PlanInputs>, session)) {
+            const edited = submitPlan(session, { stage: "plan", note: session.plan, inputs: fromDoc.inputs as Partial<PlanInputs> }, session.baselineLocked);
+            if (!edited.startsWith("Plan recorded")) return `Rejected: the user's edit of ${session.planDoc} is not a valid plan:\n${edited}\nShow this to the user and END YOUR TURN.`;
+            session.planHistory.push(`- rev ${session.planRevision}: 사용자 직접 수정 반영`);
+          }
+          const doc = savePlanDoc(session, "승인됨", "승인");
+          return advance(session, "execute", `Plan approved. Work from the approved plan in ${doc}.`);
+        },
+      });
     }
     case "execute":
       if (session.roundWrites.size === 0) {

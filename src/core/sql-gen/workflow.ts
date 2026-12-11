@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { MCP_SERVER, SQL_SKILL_NAME } from "../pb-online/names";
-import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, overlayInputs } from "../plan-gate";
+import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
 import { type Stage, WRITES, isFailedResource, normalizeUri } from "../pb-online/workflow";
 import { checkSql } from "./sql-check";
 
@@ -297,18 +297,11 @@ export function completeStage(sessionId: string, input: SqlStageInput): string {
 
   switch (session.stage) {
     case "plan": {
-      const given = overlayInputs(input.inputs, session.inputs);
-      if (given !== undefined) input = { ...input, inputs: given };
-      const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session.inputs);
-      const reworded = input.note !== session.plan && !input.user_approved;
-      if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) return submitPlan(session, input);
-      if (!session.plan || session.planAt === undefined) return "Rejected: submit the plan as `note` first.";
-      if (awaitingReply(session)) {
-        session.awaitingCalls += 1;
-        return "Rejected: the plan is recorded and the user has not replied yet. Do not call any tool. END YOUR TURN now.";
-      }
-      if (!input.user_approved) return "Rejected: pass user_approved=true once the user approved, or a revised `note`.";
-      return advance(session, "generate", "Plan approved.");
+      return planStage(session, input, {
+        sameInputs: (given) => sameInputs(given, session.inputs),
+        submit: (call) => submitPlan(session, call),
+        approve: () => advance(session, "generate", "Plan approved."),
+      });
     }
     case "generate":
       if (!input.sql?.trim()) return "Rejected: generate needs the SQL in `sql`.";
