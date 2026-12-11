@@ -108,6 +108,58 @@ describe("workflow idle watchdog", () => {
     expect(t.prompts).toHaveLength(0);
   });
 
+  describe("a tool call printed as text (never ran) is resumed even where a person would otherwise have to act", () => {
+    // What DeepSeek printed in on-stk-ord after a rejection; OpenCode took it as the final answer.
+    const DSML = '\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name="f_fake_stage">\n<｜DSML｜ parameter name="stage" string="true">plan</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>';
+    const lastText = (text: string) => () => ({ data: [{ info: { role: "assistant" }, parts: [{ type: "text", text }] }] });
+
+    test("after a rejection said END YOUR TURN, with the plan recorded and replied to", async () => {
+      const t = setup({ messages: lastText(DSML) });
+      const s = t.start("s", "plan");
+      s.planAt = 100;
+      s.userRepliedAt = 200;
+      t.tool("s", "Rejected: required input is missing. Ask the user and END YOUR TURN.");
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(1);
+      expect(t.prompts[0]!.text).toContain("printed as text");
+      expect(t.prompts[0]!.text).toContain("GUIDE(plan)");
+    });
+
+    test("other markups: <invoke name=, <tool_call>, <function_calls>", async () => {
+      for (const text of ['<invoke name="x">', "<tool_call>{}</tool_call>", "<function_calls>"]) {
+        const t = setup({ messages: lastText(text) });
+        const s = t.start("s", "plan");
+        s.planAt = 100;
+        await t.hooks.event(idle("s"));
+        expect(t.prompts).toHaveLength(1);
+      }
+    });
+
+    test("a broken call again after the resume is resumed again, up to the cap", async () => {
+      const t = setup({ messages: lastText(DSML) });
+      t.start("s", "plan").planAt = 100;
+      for (let i = 1; i <= MAX_IDLE_RESUMES + 1; i++) {
+        await t.hooks.event(idle("s"));
+        await t.hooks.event(userMsg("s", `resume-${i}`));
+      }
+      expect(t.prompts).toHaveLength(MAX_IDLE_RESUMES);
+    });
+
+    test("plain text (a question to the user) keeps the recorded plan waiting", async () => {
+      const t = setup({ messages: lastText("계획을 승인하시겠습니까?") });
+      t.start("s", "plan").planAt = 100;
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(0);
+    });
+
+    test("ESC still wins", async () => {
+      const t = setup({ messages: () => ({ data: [{ info: { role: "assistant", error: { name: "MessageAbortedError" } }, parts: [{ type: "text", text: DSML }] }] }) });
+      t.start("s");
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(0);
+    });
+  });
+
   test("ESC abort (session.error MessageAbortedError) blocks resume until the user writes", async () => {
     const t = setup();
     t.start("s");

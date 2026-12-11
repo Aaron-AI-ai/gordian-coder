@@ -5,7 +5,7 @@
 
 import type { PluginInput, Hooks } from "@opencode-ai/plugin";
 import type { CommandBeforeHook, OpenCodeModule, ToolGate, ToolResultHook } from "./modules";
-import { isAbortError, lastTurnAborted } from "./abort";
+import { isAbortError, readLastTurn } from "./abort";
 
 /** Auto-resumes after the model ends its turn mid-stage, per user message or stage. */
 export const MAX_IDLE_RESUMES = 3;
@@ -145,26 +145,34 @@ export function workflowHooks<S extends { stage: string }>(
    * The model ended its turn. Re-drive it with the current stage guide unless a person has to act:
    * the plan waits for approval (or is being discussed), a tool result said END YOUR TURN, the user
    * or the plugin aborted, the workflow is finished, the last resume brought no tool call, or the cap is hit.
+   * A tool call the model printed as text never ran and is not a question to anyone: it is resumed past
+   * the plan and END YOUR TURN waits (approval still needs a real user message), but not past an abort or the cap.
    */
   const onIdle = async (sessionID: string): Promise<void> => {
     const session = wf.getSession(sessionID);
     if (!session) return;
     const st = idleState(sessionID);
-    if (st.off || st.aborted || st.waiting) return;
-    if (session.stage === "plan" && (session as { planAt?: number }).planAt !== undefined) return;
+    if (st.off || st.aborted) return;
     if (wf.FINAL_STAGE !== undefined && session.stage === wf.FINAL_STAGE) return;
+    const personMustAct = st.waiting || (session.stage === "plan" && (session as { planAt?: number }).planAt !== undefined);
     if (st.stage !== session.stage) Object.assign(st, { stage: session.stage, resumes: 0 });
-    else if (st.resumes > 0 && !st.progressed) return;
     if (st.resumes >= MAX_IDLE_RESUMES) return;
-    if (await lastTurnAborted(input.client, sessionID)) {
+    const last = await readLastTurn(input.client, sessionID);
+    if (last.aborted) {
       st.aborted = true;
       return;
     }
+    if (!last.printedToolCall && (personMustAct || (st.resumes > 0 && !st.progressed))) return;
     st.resumes++;
     st.progressed = false;
+    st.waiting = false;
     st.injecting = true;
+    const printed = last.printedToolCall
+      ? `Your last tool call was printed as text (raw tool-call markup), so it never ran. Call the tool through the tool interface instead, each parameter once, with valid JSON values. `
+      : "";
     const text =
       `[gordian-coder] Auto-resume ${st.resumes}/${MAX_IDLE_RESUMES}: your turn ended but the /${wf.COMMAND_NAME} workflow is still at stage "${session.stage}". ` +
+      printed +
       `Continue from where you stopped with the next tool call. Only if you asked the user a question and need the answer, call no tool and END YOUR TURN.\n\n` +
       wf.renderStageGuide(session.stage, session);
     try {
