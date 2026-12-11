@@ -32,21 +32,75 @@ const MERGE_FLAGS = new Set(["--no-edit", "--no-ff", "--ff"]);
 /** Options that write a file or run another program, whatever the subcommand. */
 const DANGEROUS_GIT_OPTION = /^--(?:output|upload-pack|receive-pack|exec|ext-diff|textconv|open-files-in-pager)(?:=|$)/;
 
-const OPERATORS = new Set(["&&", "||", ";", "|", "\n"]);
-// Quoted strings stay one token, so operators inside a commit message do not split it.
-const TOKEN = /"(?:\\.|[^"\\])*"|'[^']*'|&&|\|\||[;|\n]|[^\s"';|]+/g;
+type Token = { op: string } | { word: string };
 
-function segments(command: string): string[][] {
+/**
+ * Splits the command the way the shell does: quoted and unquoted pieces of one word are joined
+ * and unquoted, so `--out"put"` is `--output`. Returns why it refuses what it cannot judge
+ * (comments, expansion, redirects, background jobs, backslashes, unterminated quotes).
+ */
+function lex(command: string): Token[] | string {
+  const tokens: Token[] = [];
+  let word: string | undefined;
+  const end = (): void => {
+    if (word !== undefined) tokens.push({ word });
+    word = undefined;
+  };
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (c === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close < 0) return "unterminated quote.";
+      word = (word ?? "") + command.slice(i + 1, close);
+      i = close;
+    } else if (c === '"') {
+      let j = i + 1;
+      let text = "";
+      for (; j < command.length && command[j] !== '"'; j++) {
+        if (command[j] === "$" || command[j] === "`") return "shell expansion ($VAR, ${...}, $(...) command substitution, backticks) is not allowed; quote literal text with single quotes.";
+        if (command[j] === "\\" && j + 1 < command.length) j++;
+        text += command[j];
+      }
+      if (j >= command.length) return "unterminated quote.";
+      word = (word ?? "") + text;
+      i = j;
+    } else if (c === "$" || c === "`") {
+      return "shell expansion ($VAR, ${...}, $(...) command substitution, backticks) is not allowed; quote literal text with single quotes.";
+    } else if (c === "\\") {
+      return "a backslash outside quotes is not allowed; use forward slashes in paths.";
+    } else if (c === "<" || c === ">") {
+      return "redirects (<, >) are not allowed: they write files outside the workflow.";
+    } else if (c === "#" && word === undefined) {
+      return "shell comments (#) are not allowed.";
+    } else if (c === "&" || c === "|") {
+      end();
+      if (command[i + 1] === c) {
+        tokens.push({ op: c + c });
+        i++;
+      } else if (c === "&") {
+        return "background jobs (&) are not allowed; chain commands with &&.";
+      } else tokens.push({ op: "|" });
+    } else if (c === ";" || c === "\n") {
+      end();
+      tokens.push({ op: ";" });
+    } else if (/\s/.test(c)) {
+      end();
+    } else {
+      word = (word ?? "") + c;
+    }
+  }
+  end();
+  return tokens;
+}
+
+function segments(tokens: Token[]): string[][] {
   const out: string[][] = [[]];
-  for (const token of command.match(TOKEN) ?? []) {
-    if (OPERATORS.has(token)) out.push([]);
-    else out[out.length - 1]!.push(token);
+  for (const t of tokens) {
+    if ("op" in t) out.push([]);
+    else out[out.length - 1]!.push(t.word);
   }
   return out.filter((s) => s.length > 0);
 }
-
-const unquoted = (token: string): boolean => !/^["']/.test(token);
-const strip = (token: string): string => token.replace(/^(["'])(.*)\1$/s, "$2");
 
 function checkSyncGit(sub: string, rest: string[], policy: BashPolicy, ctx: PolicyContext): string | null | undefined {
   if (policy === "commit") return sub === "add" || sub === "commit" ? null : undefined;
@@ -58,12 +112,12 @@ function checkSyncGit(sub: string, rest: string[], policy: BashPolicy, ctx: Poli
     const refs = rest.filter((a) => !a.startsWith("-"));
     const bad = rest.find((a) => a.startsWith("-") && !MERGE_FLAGS.has(a));
     if (bad) return `git merge ${bad} is not allowed: merge only with --no-edit (conflicts are resolved after the user approves; the plugin runs --abort).`;
-    if (refs.length !== 1 || strip(refs[0]!) !== ctx.base) return `merge only the approved base: \`git merge --no-edit ${ctx.base ?? "<base>"}\`.`;
+    if (refs.length !== 1 || refs[0]! !== ctx.base) return `merge only the approved base: \`git merge --no-edit ${ctx.base ?? "<base>"}\`.`;
     return null;
   }
   if (policy === "resolved" && (sub === "add" || sub === "rm")) {
     const files = ctx.files ?? [];
-    const bad = rest.find((a) => !strip(a).startsWith("-") ? !files.includes(strip(a)) : a !== "--");
+    const bad = rest.find((a) => !a.startsWith("-") ? !files.includes(a) : a !== "--");
     if (bad) return `git ${sub} ${bad} is not allowed: ${sub} only the conflicted files by path (${files.join(", ")}).`;
     return rest.some((a) => !a.startsWith("-")) ? null : `name the conflicted files: git ${sub} ${files.join(" ")}.`;
   }
@@ -75,8 +129,8 @@ function checkGit(args: string[], policy: BashPolicy, ctx: PolicyContext): strin
   let i = 0;
   while (i < args.length && args[i]!.startsWith("-")) {
     const flag = args[i]!;
-    if (flag === "-C" || flag === "-c" || flag.startsWith("--git-dir") || flag.startsWith("--work-tree")) {
-      return `git ${flag} is not allowed; run git in the stage's directory with the bash \`workdir\` parameter.`;
+    if (flag !== "--no-pager") {
+      return `git ${flag} is not allowed before the subcommand (only --no-pager); run git in the stage's directory with the bash \`workdir\` parameter.`;
     }
     i++;
   }
@@ -101,14 +155,9 @@ function checkGit(args: string[], policy: BashPolicy, ctx: PolicyContext): strin
 
 /** Returns why the command is refused, or null. */
 export function checkCommand(command: string, policy: BashPolicy, ctx: PolicyContext = {}): string | null {
-  const tokens = command.match(TOKEN) ?? [];
-  const bare = tokens.filter(unquoted);
-  if (bare.some((t) => /[<>]/.test(t))) return "redirects (<, >) are not allowed: they write files outside the workflow.";
-  if (bare.some((t) => t !== "&&" && t.includes("&"))) return "background jobs (&) are not allowed; chain commands with &&.";
-  if (bare.some((t) => t.includes("\\"))) return "a backslash outside quotes is not allowed; use forward slashes in paths.";
-  // Single quotes are literal; anywhere else $ and backticks expand.
-  if (/[$`]/.test(command.replace(/'[^']*'/g, ""))) return "shell expansion ($VAR, ${...}, $(...) command substitution, backticks) is not allowed; quote literal text with single quotes.";
-  for (const seg of segments(command)) {
+  const tokens = lex(command);
+  if (typeof tokens === "string") return tokens;
+  for (const seg of segments(tokens)) {
     const [program, ...args] = seg;
     if (program === "cd" || program === "pushd") return "do not change directories in the command; use the bash `workdir` parameter.";
     if (program === "git") {

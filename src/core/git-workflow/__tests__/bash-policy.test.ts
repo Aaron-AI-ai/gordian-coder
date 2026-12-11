@@ -58,6 +58,29 @@ describe("read-only policy", () => {
   });
 });
 
+describe("shell parsing matches the shell", () => {
+  test("a comment cannot hide the next line", () => {
+    no('git status #"\nrm -rf src\n"', "read", /#/);
+    no("git status # comment", "read", /#/);
+    ok("git log --grep=fix#1", "read");
+  });
+  test("quotes do not hide options: checks run on the unquoted word", () => {
+    no('git diff "--output=x.txt"', "read", /--output/);
+    no('git diff --out"put"=x.txt', "read", /--output/);
+    no("git fetch '--upload-pack=evil' origin", "sync", /upload-pack/, { base: "develop" });
+    no('git merge "-Xtheirs" develop', "sync", /-Xtheirs/, { base: "develop" });
+    no('"rm" -rf src', "read", /rm/);
+    ok('git merge --no-edit "develop"', "sync", { base: "develop" });
+  });
+  test("only --no-pager before the subcommand; unterminated quotes are refused", () => {
+    ok("git --no-pager log -3", "read");
+    no("git --exec-path=/tmp status", "read", /--exec-path/);
+    no("git --namespace=x log", "read", /--namespace/);
+    no("git log 'oops", "read", /quote/);
+    no('git status "$(rm x)"', "read", /expansion/);
+  });
+});
+
 describe("commit policy", () => {
   test("allows add and commit, quoted Korean text with operators inside", () => {
     ok('git add -A && git commit -m "feat(order): 주문 조회 && 페이징 추가" -m "본문; 설명"', "commit");
