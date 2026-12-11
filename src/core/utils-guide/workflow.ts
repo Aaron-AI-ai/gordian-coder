@@ -4,14 +4,12 @@
  * The guides live in the `f-pb-fico-utils-guide` skill (`references/<class>-guide.en.md`);
  * this file owns the flow. The model only reads, and every function it cites must appear in
  * what it actually read of that class's guide in this session, so it cannot answer from a
- * guessed name. The plugin writes the report and closes the session.
+ * guessed name. An accepted answer closes the session; nothing is saved.
  *
  *   answer (closes the session)
  */
 
-import * as fs from "node:fs";
 import * as path from "node:path";
-import { localFileStamp } from "../time";
 import { UTILS_GUIDE_SKILL_NAME } from "../pb-online/names";
 import { SessionStore } from "../plan-gate";
 import { type Stage, WRITES } from "../pb-online/workflow";
@@ -20,7 +18,6 @@ export { UTILS_GUIDE_SKILL_NAME as SKILL_NAME };
 
 export const COMMAND_NAME = "f-pb-fico-utils-guide";
 export const STAGE_TOOL = "f_pb_fico_utils_guide_stage";
-export const REPORT_DIR = ".fico/report/f-pb-fico-utils-guide";
 // ponytail: in-memory like the other workflows, so a server restart drops the session.
 const MAX_SESSIONS = 50;
 const TAG = `[${COMMAND_NAME}]`;
@@ -52,8 +49,6 @@ export interface CitedFunction {
 
 export interface UtilsGuideSession {
   stage: UtilsGuideStageId;
-  request: string;
-  cwd: string;
   /** Guide file name → everything read or grepped from it in this session. */
   seen: Map<string, string>;
 }
@@ -66,8 +61,8 @@ export interface UtilsGuideStageInput {
 
 const sessions = new SessionStore<UtilsGuideSession>(MAX_SESSIONS);
 
-export function startSession(sessionId: string, request: string, cwd: string): UtilsGuideSession {
-  return sessions.start(sessionId, { stage: "answer", request, cwd, seen: new Map() });
+export function startSession(sessionId: string, _request: string, _cwd: string): UtilsGuideSession {
+  return sessions.start(sessionId, { stage: "answer", seen: new Map() });
 }
 
 export const getSession = (sessionId: string): UtilsGuideSession | undefined => sessions.get(sessionId);
@@ -128,28 +123,6 @@ function unverified(session: UtilsGuideSession, functions: CitedFunction[]): str
   });
 }
 
-function writeReport(session: UtilsGuideSession, answer: string, functions: CitedFunction[]): string {
-  const dir = path.join(session.cwd, REPORT_DIR, `report-${localFileStamp()}`);
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, "report.md");
-  const cited = functions.length > 0 ? functions.map((f) => `- \`${f.class}.${f.method}\` (${guideOf(f.class)})`) : ["- 없음 (해당 FICO Util 없음)"];
-  const body = [
-    `# ${COMMAND_NAME} 리포트`,
-    "",
-    `- 질문: ${session.request}`,
-    `- 참고한 가이드: ${[...session.seen.keys()].join(", ")}`,
-    "",
-    "## 추천 함수",
-    ...cited,
-    "",
-    "## 답변",
-    answer,
-    "",
-  ].join("\n");
-  fs.writeFileSync(file, body, "utf-8");
-  return file;
-}
-
 export function completeStage(sessionId: string, input: UtilsGuideStageInput): string {
   const session = sessions.get(sessionId);
   if (!session) return `No /${COMMAND_NAME} workflow is active in this session.`;
@@ -160,12 +133,11 @@ export function completeStage(sessionId: string, input: UtilsGuideStageInput): s
   const functions = (input.functions ?? []).filter((f) => f?.class?.trim() && f?.method?.trim());
   const problems = unverified(session, functions);
   if (problems.length > 0) return `Rejected: these functions are not confirmed by a guide you read:\n${problems.join("\n")}\nRead the guide section, fix the answer, and submit again.`;
-  const file = writeReport(session, input.note, functions);
   sessions.delete(sessionId);
-  return `Report written: ${file}\nWorkflow closed. Your answer is already in your reply; tell the user the report path.`;
+  return "Answer accepted. Workflow closed. Your answer is already in your reply; add nothing more.";
 }
 
-export const COMMAND_DESCRIPTION = "FICO 프레임워크 Util 함수 안내 (가이드 문서 근거 확인 → 답변 → 리포트)";
+export const COMMAND_DESCRIPTION = "FICO 프레임워크 Util 함수 안내 (가이드 문서 근거 확인 → 답변)";
 
 export const STAGE_TOOL_DESCRIPTION =
   "Finish the /f-pb-fico-utils-guide workflow (stage answer): submit the answer and the cited FICO Util functions. Only callable meaningfully while that workflow is active.";

@@ -13,11 +13,6 @@ const read = (filePath: string, output: string) => noteToolResult(SID, "read", {
 const answer = (functions: Array<{ class: string; method: string }>, note = "DateUtils.getDaysBetween 을 쓰세요") =>
   completeStage(SID, { stage: "answer", note, functions });
 
-function readReport(): string {
-  const root = path.join(cwd, ".fico", "report", "f-pb-fico-utils-guide");
-  return fs.readFileSync(path.join(root, fs.readdirSync(root)[0]!, "report.md"), "utf-8");
-}
-
 beforeEach(() => {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), "utils-guide-"));
   startSession(SID, "두 날짜 사이 일수 구하는 함수?", cwd);
@@ -68,7 +63,7 @@ describe("answer", () => {
 
   test("a grep hit counts as reading that guide", () => {
     noteToolResult(SID, "grep", {}, `Found 1 matches\n${GUIDE}:\n  Line 120: public static int getDaysBetween(String fromDate, String toDate)`, { pattern: "Between" });
-    expect(answer([{ class: "DateUtils", method: "getDaysBetween" }])).toMatch(/^Report written/);
+    expect(answer([{ class: "DateUtils", method: "getDaysBetween" }])).toMatch(/^Answer accepted/);
   });
 
   test("reads of other files do not count", () => {
@@ -76,21 +71,16 @@ describe("answer", () => {
     expect(answer([{ class: "DateUtils", method: "getDaysBetween" }])).toMatch(/^Rejected/);
   });
 
-  test("a verified answer writes the report and closes the session", () => {
+  test("a verified answer closes the session and writes no file", () => {
     read(GUIDE, DATE_SECTION);
-    const result = answer([{ class: "DateUtils", method: "getDaysBetween" }]);
-    expect(result).toMatch(/^Report written: .*report\.md/);
+    expect(answer([{ class: "DateUtils", method: "getDaysBetween" }])).toMatch(/^Answer accepted/);
     expect(getSession(SID)).toBeUndefined();
-    const report = readReport();
-    expect(report).toContain("두 날짜 사이 일수 구하는 함수?");
-    expect(report).toContain("DateUtils.getDaysBetween");
-    expect(report).toContain("dateutils-guide.en.md");
-    expect(report).toContain("DateUtils.getDaysBetween 을 쓰세요");
+    expect(fs.readdirSync(cwd)).toEqual([]);
   });
 
   test("an answer with no function (no util exists) is accepted once a guide was read", () => {
     read(GUIDE, DATE_SECTION);
-    expect(answer([], "해당 기능의 FICO Util 은 없습니다")).toMatch(/^Report written/);
+    expect(answer([], "해당 기능의 FICO Util 은 없습니다")).toMatch(/^Answer accepted/);
   });
 
   test("refuses the wrong stage name", () => {

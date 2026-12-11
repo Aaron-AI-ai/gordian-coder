@@ -22,10 +22,10 @@ Because of this structure, the fastest way to use a guide is: jump to its "Situa
 
 When the user runs `/f-pb-fico-utils-guide <question>`, the plugin enforces one `answer` stage:
 
-- Only read: write, edit, apply_patch, bash and task are rejected. The plugin writes the report itself.
+- Only read: write, edit, apply_patch, bash and task are rejected. Nothing is saved; the answer is your reply.
 - Read or grep the guide of every function you will recommend, then write the answer (function, exact signature, import, null/empty behaviour, call example) in your reply.
 - Call `f_pb_fico_utils_guide_stage` with `stage` = `answer`, `note` = the answer, `functions` = `[{class, method}]` of every recommended function (empty when no Util fits).
-- A function is refused unless its method name appears in what you read of `references/**/<class lower case>-guide.en.md` in this session. On success the plugin writes `.fico/report/f-pb-fico-utils-guide/report-<time>/report.md` and closes the workflow.
+- A function is refused unless its method name appears in what you read of `references/**/<class lower case>-guide.en.md` in this session. On success the plugin closes the workflow.
 
 ## 🔑 First Principle — Prefer FICO Utils Over Java / Spring Built-ins
 
