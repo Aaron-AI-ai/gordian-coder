@@ -72,6 +72,13 @@ describe("shell parsing matches the shell", () => {
     no('"rm" -rf src', "read", /rm/);
     ok('git merge --no-edit "develop"', "sync", { base: "develop" });
   });
+  test("no backslash inside double quotes, no ( ) { } outside quotes", () => {
+    no('git commit -m "feat: a\\nb"', "commit", /backslash/);
+    no("git() { rm -rf src; }; git status", "read", /\(/);
+    no("git status && (rm -rf src)", "read", /\(/);
+    no("{ rm -rf src; }", "read", /\{/);
+    ok("git commit -m 'feat(order): 주문 {목록} (페이징) 추가'", "commit");
+  });
   test("only --no-pager before the subcommand; unterminated quotes are refused", () => {
     ok("git --no-pager log -3", "read");
     no("git --exec-path=/tmp status", "read", /--exec-path/);

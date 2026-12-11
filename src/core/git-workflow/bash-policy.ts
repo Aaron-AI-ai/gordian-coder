@@ -58,7 +58,8 @@ function lex(command: string): Token[] | string {
       let text = "";
       for (; j < command.length && command[j] !== '"'; j++) {
         if (command[j] === "$" || command[j] === "`") return "shell expansion ($VAR, ${...}, $(...) command substitution, backticks) is not allowed; quote literal text with single quotes.";
-        if (command[j] === "\\" && j + 1 < command.length) j++;
+        // bash keeps a backslash before most characters inside double quotes; refuse rather than guess.
+        if (command[j] === "\\") return "a backslash is not allowed; quote literal text with single quotes.";
         text += command[j];
       }
       if (j >= command.length) return "unterminated quote.";
@@ -70,6 +71,8 @@ function lex(command: string): Token[] | string {
       return "a backslash outside quotes is not allowed; use forward slashes in paths.";
     } else if (c === "<" || c === ">") {
       return "redirects (<, >) are not allowed: they write files outside the workflow.";
+    } else if ("(){}".includes(c)) {
+      return `${c} outside quotes is not allowed (no subshells, groups or functions); quote literal text with single quotes.`;
     } else if (c === "#" && word === undefined) {
       return "shell comments (#) are not allowed.";
     } else if (c === "&" || c === "|") {
