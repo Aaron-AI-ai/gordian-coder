@@ -1,5 +1,7 @@
 # Advanced Git Operations
 
+> Background reference. Inside /f-git-workflow only the commands of the current stage are allowed; rebase, reset, stash, cherry-pick and push are not.
+
 ## Rewriting History
 
 ### Interactive Rebase
@@ -299,98 +301,12 @@ git worktree remove ../project-feature
 git worktree prune
 ```
 
-### Bare-Worktree Project Layout (Recommended)
+### Worktrees in /f-git-workflow
 
-**One directory per branch; never switch branches in the same folder.**
-
-Rationale: IDEs that index the tree (gopls, IntelliJ, VS Code) choke on in-place branch switches, and running parallel work on feature branches without losing the main-branch state is painful. Using a bare repo with per-branch subdirectories gives you parallel checkouts, cheap hotfix spin-ups, and a main checkout that's never "dirty because I was exploring".
-
-```
-/projects/<repo>/
-├── .bare/          # bare git repository (clone --bare)
-├── main/           # main branch worktree
-├── feature-x/      # optional feature branch worktree
-└── bugfix-y/       # optional bugfix branch worktree
-```
-
-**Set up a new project this way:**
-
-```bash
-cd ~/projects
-mkdir <repo> && cd <repo>
-git clone --bare <repository-url> .bare
-
-# Make the bare clone behave like a regular origin fetch target.
-cd .bare && git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*" && cd ..
-
-# Check out main into a named subdirectory.
-git -C .bare worktree add ../main main
-```
-
-**Work on a new branch = create a new folder:**
-
-```bash
-git -C .bare worktree add ../feature-x feature-x    # or -b for a new branch
-cd feature-x
-# ... edit, commit, push ...
-cd ..
-git -C .bare worktree list          # audit trail of what's checked out
-git -C .bare worktree remove ../feature-x   # clean up when the PR merges
-```
-
-**Path is resolved relative to `.bare/`, not your current directory.** If you pass a bare name without a prefix:
-
-```bash
-# WRONG — new branch 'feature-x' lands INSIDE the bare repo
-git -C .bare worktree add -b feature-x feature-x main
-# → creates .bare/feature-x as a worktree of the bare repo — the
-#   worktree is functional (it has a .git file pointing at .bare),
-#   but it violates the sibling-layout convention and confuses any
-#   tooling that walks up looking for the repository root
-```
-
-Note on the branch argument: plain `worktree add <path> <branch>` requires the branch to already exist. To create a fresh branch at the same time, use `worktree add -b <branch> <path> <start>` as shown above, or create the branch separately first. Both forms have the same path-resolution behaviour.
-
-Use `../feature-x` (sibling-relative) or an absolute path:
-
-```bash
-# RIGHT — sibling of .bare
-git -C .bare worktree add -b feature-x ../feature-x main
-
-# ALSO RIGHT — absolute path
-git -C /projects/<repo>/.bare worktree add -b feature-x /projects/<repo>/feature-x main
-```
-
-**Recovery if you already created the worktree in the wrong place:**
-
-```bash
-# Use absolute paths for BOTH source and destination. The -C .bare
-# flag makes `worktree move` resolve relative paths against .bare/,
-# so `.bare/feature-x` would be interpreted as `.bare/.bare/feature-x`
-# and wouldn't find the misplaced worktree.
-git -C /projects/<repo>/.bare worktree move \
-  /projects/<repo>/.bare/feature-x \
-  /projects/<repo>/feature-x
-```
-
-(Alternatively, drop `-C .bare` and run from the repo parent; then the
-source `.bare/feature-x` resolves against that parent rather than
-against `.bare/`.)
-
-When removing a worktree leaves a dangling branch reference (e.g., after deleting the physical directory manually), `git worktree prune` in `.bare/` cleans up the metadata.
-
-**Batch cleanup after a session of PRs:**
-
-```bash
-# For each branch whose PR landed, delete the worktree + local branch:
-for wt in feature-x bugfix-y sync/template-foo; do
-  git -C /projects/<repo>/.bare worktree remove --force /projects/<repo>/$wt 2>&1 | tail -1
-  git -C /projects/<repo>/main branch -D "$wt" 2>&1 | tail -1
-done
-
-# Remote-side pruning (delete stale remote-tracking refs):
-git -C /projects/<repo>/main fetch --prune origin
-```
+The project does **not** use the bare-repository layout. /f-git-workflow keeps one worktree per work branch
+inside the project at `.worktree/<branch>` (e.g. `.worktree/feature/add-order-paging`), excluded from git status
+through `.git/info/exclude`. The plugin creates it (`git worktree add -b <branch> .worktree/<branch> <base>`) and
+removes it with the branch at cleanup; never run these yourself inside the workflow.
 
 ### Use Cases
 
