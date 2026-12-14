@@ -18,6 +18,7 @@ import * as path from "node:path";
 import { GIT_SKILL_NAME } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, planStage, takeAbort, type PlanSession } from "../plan-gate";
 import { WRITES, targetsOf } from "../pb-online/workflow";
+import { BLANK, conflictReport } from "./conflict-report";
 import { type BashPolicy, checkCommand } from "./bash-policy";
 
 export { GIT_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS };
@@ -61,6 +62,8 @@ export interface GitSession extends PlanSession<GitPlanInputs> {
   headAtApproval?: string;
   /** sync: unmerged files, relative to the worktree. */
   conflicts: string[];
+  /** resolve: the report template with git's facts filled in; the model fills its {{...}} blanks. */
+  conflictReport?: string;
   proposal?: string;
   proposalAt?: number;
   resolveApproved: boolean;
@@ -243,9 +246,10 @@ function executeSteps(session: GitSession): string[] {
 
 const RESOLVE_STEPS = (session: GitSession): string[] => [
   `Conflicted files: ${session.conflicts.join(", ") || "(see git status)"}. Nothing is edited in this stage; bash is read-only.`,
-  "For each file read the conflict and both sides (`git diff`, `git show :1:<file>` base, `:2:<file>` the work branch, `:3:<file>` the merged-in branch, `git log --oneline -3 <base> -- <file>`).",
-  "Write a proposal per file, naming the file by the path above: what each side changed, and the resolved code (or exactly how to combine them). Where the intent is unclear, say so and ask the user instead of choosing.",
-  `Call ${STAGE_TOOL} with stage "resolve" and the proposal as \`note\`. Show it in your reply, then END YOUR TURN and wait for the user.`,
+  "Below is the conflict report template. The plugin filled in what git knows: where each conflict is, both sides' code, and the commits and authors. Keep all of it exactly as given and only replace every {{...}} blank, in Korean. To fill them, read the code around each conflict and both sides (`git show :2:<file>` the work branch, `:3:<file>` the merged-in branch, `git show <commit>`).",
+  "충돌 원인: what each side changed and why, from the commits and the code. 해결안: the final code, or exactly how to combine both sides. Where the intent is unclear, write the question for the user instead of choosing.",
+  `Call ${STAGE_TOOL} with stage "resolve" and the filled report as \`note\`. Then show the same filled report to the user in your reply, word for word, END YOUR TURN and wait for the user.`,
+  ...(session.conflictReport ? [`Conflict report template:\n${session.conflictReport}`] : []),
   `After the user approves, call ${STAGE_TOOL} with stage "resolve" and user_approved=true. If they want changes, submit a new \`note\`. If they want to give up, call it with abort=true: the plugin runs \`git merge --abort\`.`,
 ];
 
@@ -518,7 +522,8 @@ function completeExecute(session: GitSession): string {
     if (session.resolveApproved && open.every((f) => session.conflicts.includes(f))) {
       return reject(`still unmerged: ${open.join(", ")}. Edit them as approved, \`git add\` them and \`git commit --no-edit\`.`);
     }
-    Object.assign(session, { conflicts: open, resolveApproved: false, proposal: undefined, proposalAt: undefined });
+    const report = conflictReport(wt, branch, base!, open);
+    Object.assign(session, { conflicts: open, conflictReport: report, resolveApproved: false, proposal: undefined, proposalAt: undefined });
     return advance(session, "resolve", `Merge conflicts in: ${open.join(", ")}. Do not edit yet.`);
   }
   const problems = syncProblems(session);
@@ -548,6 +553,7 @@ function completeResolve(sessionId: string, session: GitSession, input: GitStage
   if (input.abort) return abortMerge(sessionId, session);
   const reworded = input.note !== session.proposal && !input.user_approved;
   if (input.note !== undefined && (!session.proposal || reworded)) {
+    if (BLANK.test(input.note)) return reject("the report still has {{...}} blanks. Fill every one (충돌 원인, 해결안) and keep the rest of the template as given.");
     const missing = session.conflicts.filter((f) => !input.note!.includes(f));
     if (missing.length > 0) return reject(`the proposal must cover every conflicted file by its path; missing: ${missing.join(", ")}.`);
     Object.assign(session, { proposal: input.note, proposalAt: Date.now(), userRepliedAt: undefined, awaitingCalls: 0 });

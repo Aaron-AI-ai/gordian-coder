@@ -183,6 +183,25 @@ describe("sync", () => {
     return dir;
   }
 
+  test("the resolve stage gets a report template with git's facts; blanks left in it are refused", () => {
+    const dir = conflict();
+    approve({ action: "sync", branch: "feature/v", base: "develop" });
+    spawnSync("git", ["merge", "--no-edit", "develop"], { cwd: dir });
+    const guide = done({ stage: "execute" });
+    // Facts the plugin filled in: file, lines, both sides' code, commit subject and author per side.
+    expect(guide).toContain("## 충돌 리포트: develop → feature/v");
+    expect(guide).toContain("### 1. A.java");
+    expect(guide).toMatch(/#### 충돌 1-1 \(작업본 \d+~\d+행\)/);
+    expect(guide).toMatch(/- feature\/v 쪽 코드:\n```\n  int v = 2;\n```\n  - 작성: [0-9a-f]{7} · t · \d{4}-\d\d-\d\d · feat: 값 2/);
+    expect(guide).toMatch(/- develop 쪽 코드:\n```\n  int v = 3;\n```\n  - 작성: [0-9a-f]{7} · t · .* · feat: 값 3/);
+    expect(guide).toContain("{{충돌 원인");
+
+    const template = getSession(SID)!.conflictReport!;
+    expect(done({ stage: "resolve", note: template })).toMatch(/blanks/);
+    const filled = template.replace(/\{\{충돌 원인[^}]*\}\}/g, "양쪽이 같은 값을 다르게 바꿈").replace(/\{\{해결안[^}]*\}\}/g, "develop의 3 채택");
+    expect(done({ stage: "resolve", note: filled })).toMatch(/END YOUR TURN/);
+  });
+
   test("refuses a worktree with uncommitted changes", () => {
     const dir = makeWorktree("feature/v");
     put(dir, "B.java", "x");

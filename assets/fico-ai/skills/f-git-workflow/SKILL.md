@@ -48,12 +48,11 @@ The `/f-git-workflow` command runs the stages below and the plugin enforces them
 
 ## Stage 2b: resolve (sync with conflicts, needs user approval)
 
-1. For each conflicted file read both sides: `git diff`, `git show :1:<file>` (common base), `:2:<file>` (the work branch), `:3:<file>` (the merged-in branch).
-2. Write the proposal per file, naming the file by its path:
-   - what the work branch changed and what the base branch changed,
-   - the resolved code, or exactly how the two are combined,
-   - where the intent is unclear (both sides changed the same logic differently), say so and ask the user instead of choosing.
-3. Submit `note` = the proposal, show it and END YOUR TURN.
+1. The plugin gives a **conflict report template** (충돌 리포트): per file and per conflict it already holds the line range, both sides' code, and the commits and authors (hash · author · date · subject). Keep all of that exactly as given.
+2. Fill only the `{{...}}` blanks, in Korean. Read the code around each conflict and both sides (`git show :2:<file>` the work branch, `:3:<file>` the merged-in branch, `git show <commit>`):
+   - 충돌 원인: what each side changed and why, and why git could not combine them,
+   - 해결안: the resolved code, or exactly how the two are combined; where the intent is unclear (both sides changed the same logic differently), write the question for the user instead of choosing.
+3. Submit `note` = the filled report (the plugin refuses it while a blank is left or a conflicted file is missing), show the same report to the user and END YOUR TURN.
 4. Approved: `user_approved=true` → back to execute. Changes asked: submit a new `note`. The user gives up: `abort=true` (the plugin runs `git merge --abort`).
 
 ## Stage 3: verify (read-only)
