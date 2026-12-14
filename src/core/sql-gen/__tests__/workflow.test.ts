@@ -149,6 +149,14 @@ describe("plan gate", () => {
     expect(takeAbortRequest(SID)).toBe(false);
   });
 
+  test("approving with a reworded note and only some inputs approves the recorded plan", () => {
+    info("local", "emp,dept");
+    submit();
+    noteUserMessage(SID, Date.now() + 1);
+    done({ stage: "plan", note: "short restatement", inputs: { dbms: "postgresql" } as typeof INPUTS, user_approved: true });
+    expect(getSession(SID)!.stage).toBe("generate");
+  });
+
   test("approval needs a real user message", () => {
     info("local", "emp,dept");
     submit();

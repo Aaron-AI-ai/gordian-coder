@@ -154,6 +154,13 @@ describe("review fixes", () => {
     expect(getSession(SID)!.stage).toBe("plan");
   });
 
+  test("approving with a reworded note and only some inputs approves the recorded plan", () => {
+    done({ stage: "plan", note: "the plan", inputs: INPUTS });
+    noteUserMessage(SID, Date.now() + 1);
+    done({ stage: "plan", note: "short restatement", inputs: { files: INPUTS.files } as typeof INPUTS, user_approved: true });
+    expect(getSession(SID)!.stage).toBe("execute");
+  });
+
   test("approving with a reworded note approves the recorded plan instead of revising it", () => {
     done({ stage: "plan", note: "the plan", inputs: INPUTS });
     noteUserMessage(SID, Date.now() + 1);

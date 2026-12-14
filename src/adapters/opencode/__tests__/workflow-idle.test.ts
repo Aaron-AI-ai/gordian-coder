@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { Hooks, PluginInput } from "@opencode-ai/plugin";
-import { MAX_IDLE_RESUMES, MAX_REPEATED_REJECTIONS, workflowHooks, type StageWorkflow } from "../workflow-module";
+import { MAX_IDLE_RESUMES, MAX_LOOP_RECOVERIES, MAX_REJECTION_STREAK, MAX_REPEATED_REJECTIONS, workflowHooks, type StageWorkflow } from "../workflow-module";
 import OpenCodeAdapter from "../index";
 
 interface FakeSession {
@@ -108,6 +108,58 @@ describe("workflow idle watchdog", () => {
     expect(t.prompts).toHaveLength(0);
   });
 
+  describe("a tool call printed as text (never ran) is resumed even where a person would otherwise have to act", () => {
+    // What DeepSeek printed in on-stk-ord after a rejection; OpenCode took it as the final answer.
+    const DSML = '\n\n<｜DSML｜ calls>\n<｜DSML｜ invoke name="f_fake_stage">\n<｜DSML｜ parameter name="stage" string="true">plan</｜DSML｜ parameter>\n</｜DSML｜ invoke>\n</｜DSML｜ calls>';
+    const lastText = (text: string) => () => ({ data: [{ info: { role: "assistant" }, parts: [{ type: "text", text }] }] });
+
+    test("after a rejection said END YOUR TURN, with the plan recorded and replied to", async () => {
+      const t = setup({ messages: lastText(DSML) });
+      const s = t.start("s", "plan");
+      s.planAt = 100;
+      s.userRepliedAt = 200;
+      t.tool("s", "Rejected: required input is missing. Ask the user and END YOUR TURN.");
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(1);
+      expect(t.prompts[0]!.text).toContain("printed as text");
+      expect(t.prompts[0]!.text).toContain("GUIDE(plan)");
+    });
+
+    test("other markups: <invoke name=, <tool_call>, <function_calls>", async () => {
+      for (const text of ['<invoke name="x">', "<tool_call>{}</tool_call>", "<function_calls>"]) {
+        const t = setup({ messages: lastText(text) });
+        const s = t.start("s", "plan");
+        s.planAt = 100;
+        await t.hooks.event(idle("s"));
+        expect(t.prompts).toHaveLength(1);
+      }
+    });
+
+    test("a broken call again after the resume is resumed again, up to the cap", async () => {
+      const t = setup({ messages: lastText(DSML) });
+      t.start("s", "plan").planAt = 100;
+      for (let i = 1; i <= MAX_IDLE_RESUMES + 1; i++) {
+        await t.hooks.event(idle("s"));
+        await t.hooks.event(userMsg("s", `resume-${i}`));
+      }
+      expect(t.prompts).toHaveLength(MAX_IDLE_RESUMES);
+    });
+
+    test("plain text (a question to the user) keeps the recorded plan waiting", async () => {
+      const t = setup({ messages: lastText("계획을 승인하시겠습니까?") });
+      t.start("s", "plan").planAt = 100;
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(0);
+    });
+
+    test("ESC still wins", async () => {
+      const t = setup({ messages: () => ({ data: [{ info: { role: "assistant", error: { name: "MessageAbortedError" } }, parts: [{ type: "text", text: DSML }] }] }) });
+      t.start("s");
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(0);
+    });
+  });
+
   test("ESC abort (session.error MessageAbortedError) blocks resume until the user writes", async () => {
     const t = setup();
     t.start("s");
@@ -159,7 +211,7 @@ describe("workflow idle watchdog", () => {
     expect(t.prompts).toHaveLength(0);
   });
 
-  test(`the same rejected call ${MAX_REPEATED_REJECTIONS} times in a row aborts the turn and blocks resume`, async () => {
+  test(`the same rejected call ${MAX_REPEATED_REJECTIONS} times in a row aborts the turn`, async () => {
     const t = setup();
     t.start("s", "plan");
     const call = (args: Record<string, unknown>, output = "Rejected: submit the plan as `note` first.") =>
@@ -171,8 +223,56 @@ describe("workflow idle watchdog", () => {
     expect(t.aborts).toEqual([]);
     call({ stage: "plan" });
     expect(t.aborts).toEqual(["s"]);
-    await t.hooks.event(idle("s"));
-    expect(t.prompts).toHaveLength(0);
+  });
+
+  describe("a looping turn the plugin stopped is resumed once with the rejection, then left stopped", () => {
+    const loop = (t: ReturnType<typeof setup>, output = "Rejected: the plan inputs are incomplete.\n- layout: required") => {
+      for (let i = 0; i < MAX_REJECTION_STREAK; i++) t.hooks.toolAfter("f_stage", "s", {}, output, { stage: "plan", n: i });
+    };
+
+    test(`${MAX_REJECTION_STREAK} rejections of the same tool in a row abort even when the args differ (on-stk-ord loop)`, async () => {
+      const t = setup();
+      t.start("s", "plan");
+      for (let i = 0; i < MAX_REJECTION_STREAK - 1; i++) t.hooks.toolAfter("f_stage", "s", {}, `Rejected: ${i % 2 ? "a" : "b"}`, { n: i });
+      expect(t.aborts).toEqual([]);
+      t.hooks.toolAfter("f_stage", "s", {}, "Rejected: a", { n: 99 });
+      expect(t.aborts).toEqual(["s"]);
+    });
+
+    test("the stopped turn is resumed with the last rejection and the stage guide", async () => {
+      const t = setup();
+      t.start("s", "plan");
+      loop(t);
+      await t.hooks.event(assistantAborted("s"));
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(1);
+      expect(t.prompts[0]!.text).toContain("- layout: required");
+      expect(t.prompts[0]!.text).toContain("GUIDE(plan)");
+    });
+
+    test(`after ${MAX_LOOP_RECOVERIES} recovery a new loop stays stopped until the user writes`, async () => {
+      const t = setup();
+      t.start("s", "plan");
+      loop(t);
+      await t.hooks.event(idle("s"));
+      await t.hooks.event(userMsg("s", "resume-1")); // our own recovery prompt
+      loop(t);
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(MAX_LOOP_RECOVERIES);
+      await t.hooks.event(userMsg("s", "u2"));
+      loop(t);
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(MAX_LOOP_RECOVERIES + 1);
+    });
+
+    test("a loop on a plan that waits for the user is not resumed (approval stays human)", async () => {
+      const t = setup();
+      t.start("s", "plan");
+      for (let i = 0; i < MAX_REPEATED_REJECTIONS; i++) t.hooks.toolAfter("f_stage", "s", {}, "Rejected: the plan is recorded and the user has not replied yet. Do not call any tool. END YOUR TURN now.", {});
+      expect(t.aborts).toEqual(["s"]);
+      await t.hooks.event(idle("s"));
+      expect(t.prompts).toHaveLength(0);
+    });
   });
 
   test("a tool result saying END YOUR TURN waits for the user; a later tool call clears it", async () => {
@@ -318,7 +418,7 @@ describe("workflow idle watchdog through the plugin", () => {
     expect(prompts).toHaveLength(1);
   });
 
-  test("/f-pb-daemon-code: a plan call without `note` repeated is aborted, not looped forever (real stage tool)", async () => {
+  test("/f-pb-daemon-code: a plan call without `note` repeated is aborted, then resumed once with the rejection (real stage tool)", async () => {
     const { hooks, aborts, prompts, command } = await plugin();
     await command({ command: "f-pb-daemon-code", sessionID: "p4", arguments: "SONAQ402" }, { parts: [] });
     const stage = (hooks as unknown as { tool: Record<string, { execute: (a: unknown, c: unknown) => Promise<string> }> }).tool.f_pb_fixed_daemon_code_stage;
@@ -330,7 +430,8 @@ describe("workflow idle watchdog through the plugin", () => {
     }
     expect(aborts).toEqual(["p4"]);
     await hooks.event!(idle("p4"));
-    expect(prompts).toHaveLength(0);
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain("Rejected");
   });
 
   test("/f-unittest-analysis is resumed in plan but not in its final report stage", async () => {

@@ -12,10 +12,12 @@ import { createReviewModule } from "./review";
 import { createLogModule } from "./log";
 import { createPbOnlineModule } from "./pb-online";
 import { createPbDaemonModule } from "./pb-daemon";
+import { createPbBatchModule } from "./pb-batch";
 import { createFUnitTestModule } from "./f-unit-test";
 import { createFUnittestAnalysisModule } from "./f-unittest-analysis";
 import { createSqlGenModule } from "./sql-gen";
 import { createMapperGenModule } from "./mapper-gen";
+import { createUtilsGuideModule } from "./utils-guide";
 import { createGitWorkflowModule } from "./git-workflow";
 
 /** OpenCode's `command.execute.before` (raw slash-command arguments; `parts`
@@ -55,10 +57,12 @@ const factories: Array<(input: PluginInput) => OpenCodeModule> = [
   createLogModule,
   createPbOnlineModule,
   createPbDaemonModule,
+  createPbBatchModule,
   createFUnitTestModule,
   createFUnittestAnalysisModule,
   createSqlGenModule,
   createMapperGenModule,
+  createUtilsGuideModule,
   createGitWorkflowModule,
 ];
 

@@ -158,6 +158,13 @@ describe("plan gate", () => {
     expect(takeAbortRequest(SID)).toBe(false);
   });
 
+  test("approving with a reworded note and only some inputs approves the recorded plan", () => {
+    submit(INPUTS);
+    noteUserMessage(SID, Date.now() + 1);
+    done({ stage: "plan", note: "short restatement", inputs: { files: INPUTS.files } as typeof INPUTS, user_approved: true });
+    expect(getSession(SID)!.stage).toBe("execute");
+  });
+
   test("approval needs a real user message", () => {
     submit(INPUTS);
     expect(done({ stage: "plan", user_approved: true })).toContain("not replied");

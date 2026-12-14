@@ -23,12 +23,13 @@ import { workflowHooks } from "./workflow-module";
 import { COMMAND_NAME as MAPPER_COMMAND } from "../../core/mapper-gen/workflow";
 import { COMMAND_NAME as GIT_COMMAND } from "../../core/git-workflow/workflow";
 import { COMMAND_NAME as ONLINE_COMMAND } from "../../core/pb-online/workflow";
+import { COMMAND_NAME as BATCH_COMMAND } from "../../core/pb-batch/workflow";
 
 const z = tool.schema;
 
 export function createPbDaemonModule(input: PluginInput): OpenCodeModule {
   // Both PB gates run on every tool call: starting one PB command ends the other's leftover session.
-  const { stopIfLooping, toolAfter: idleToolAfter, ...hooks } = workflowHooks(input, wf, { keepOnOtherCommand: true, endOn: [ONLINE_COMMAND, MAPPER_COMMAND, GIT_COMMAND] });
+  const { stopIfLooping, toolAfter: idleToolAfter, ...hooks } = workflowHooks(input, wf, { keepOnOtherCommand: true, endOn: [ONLINE_COMMAND, MAPPER_COMMAND, BATCH_COMMAND, GIT_COMMAND] });
   const toolAfter: ToolResultHook = (toolName, sessionID, metadata, output, args) => {
     idleToolAfter(toolName, sessionID, metadata, output, args);
     noteToolResult(sessionID, toolName, metadata, output, args);

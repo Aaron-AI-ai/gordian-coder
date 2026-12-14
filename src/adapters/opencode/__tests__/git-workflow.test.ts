@@ -2,9 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { Hooks, PluginInput } from "@opencode-ai/plugin";
 import { createGitWorkflowModule } from "../git-workflow";
 import { createPbOnlineModule } from "../pb-online";
+import { createPbBatchModule } from "../pb-batch";
 import { createModules } from "../modules";
 import { COMMAND_NAME, STAGE_TOOL, endSession, getSession } from "../../../core/git-workflow/workflow";
 import * as online from "../../../core/pb-online/workflow";
+import * as batch from "../../../core/pb-batch/workflow";
 
 type Config = Parameters<NonNullable<Hooks["config"]>>[0];
 
@@ -17,6 +19,7 @@ const run = (m: Runnable, command: string) => m.commandBefore!({ command, sessio
 afterEach(() => {
   endSession(SID);
   online.endSession(SID);
+  batch.endSession(SID);
 });
 
 describe("git-workflow module", () => {
@@ -56,6 +59,14 @@ describe("git-workflow module", () => {
     await run(pb, online.COMMAND_NAME);
     await run(pb, COMMAND_NAME);
     expect(online.getSession(SID)).toBeUndefined();
+  });
+
+  test("starting it ends a leftover batch session too", async () => {
+    const pb = createPbBatchModule(input);
+    await run(pb, batch.COMMAND_NAME);
+    expect(batch.getSession(SID)).toBeDefined();
+    await run(pb, COMMAND_NAME);
+    expect(batch.getSession(SID)).toBeUndefined();
   });
 
   test("createModules includes the git module", () => {
