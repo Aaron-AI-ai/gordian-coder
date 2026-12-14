@@ -101,6 +101,17 @@ describe("plan gate", () => {
     expect(res).toMatch(/Created/);
   });
 
+  test("a rejected plan keeps its inputs, and a missing branch names the worktree branches", () => {
+    // Live log: sync sent without branch, then the same note again; the model was told inputs are kept.
+    makeWorktree("feature/add-order-list-api");
+    git(repo, "branch", "main");
+    const first = done({ stage: "plan", note: "sync", inputs: { action: "sync", base: "main" } });
+    expect(first).toMatch(/`branch` is required/);
+    expect(first).toContain("feature/add-order-list-api");
+    const second = done({ stage: "plan", note: "sync", inputs: { branch: "feature/add-order-list-api" } });
+    expect(second).toMatch(/Plan recorded/);
+  });
+
   test("plan allows read-only git anywhere in the repo, and nothing that writes", () => {
     expect(gateTool(SID, "bash", { command: "git status" })).toBeNull();
     expect(gateTool(SID, "bash", { command: "git commit -m x" })).toMatch(/commit/);

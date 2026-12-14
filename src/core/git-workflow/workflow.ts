@@ -16,7 +16,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { GIT_SKILL_NAME } from "../pb-online/names";
-import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort } from "../plan-gate";
+import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, planStage, takeAbort, type PlanSession } from "../plan-gate";
 import { WRITES, targetsOf } from "../pb-online/workflow";
 import { type BashPolicy, checkCommand } from "./bash-policy";
 
@@ -43,7 +43,7 @@ export interface GitPlanInputs {
   message?: string;
 }
 
-export interface GitSession {
+export interface GitSession extends PlanSession<GitPlanInputs> {
   stage: GitStageId;
   request: string;
   cwd: string;
@@ -371,7 +371,12 @@ function submitPlan(session: GitSession, input: GitStageInput): string {
   const branch = (i.branch ?? "").trim();
   const base = (i.base ?? "").trim();
   const message = i.message === undefined ? undefined : normalizeMessage(i.message);
-  if (!branch) return reject("`branch` is required.");
+  if (!branch) {
+    const dir = real(path.join(root, WORKTREE_DIR));
+    const names = worktrees(root).filter((w) => w.branch && inside(w.path, dir)).map((w) => w.branch);
+    const hint = action === "start" ? "the new branch name by the skill's naming rule" : names.length > 0 ? `one of the worktree branches: ${names.join(", ")}` : "the work branch";
+    return reject(`\`branch\` is required in \`inputs\`: ${hint}. Send \`inputs.branch\` with the same note.`);
+  }
   if (action !== "commit" && !base) return reject(`\`base\` is required for ${action}.`);
   if (base && !isBranchRef(root, base)) return reject(`base ${base} does not exist as a branch. Check \`git branch -a\` and submit again.`);
   if (base && base === branch) return reject("`base` must be another branch than `branch`.");
@@ -478,16 +483,11 @@ function sameInputs(given: Partial<GitPlanInputs>, recorded: GitPlanInputs | und
 }
 
 function completePlan(sessionId: string, session: GitSession, input: GitStageInput): string {
-  const inputsChanged = input.inputs !== undefined && !sameInputs(input.inputs, session.inputs);
-  const reworded = input.note !== session.plan && !input.user_approved;
-  if (input.note !== undefined && (!session.plan || inputsChanged || reworded)) return submitPlan(session, input);
-  if (!session.plan || session.planAt === undefined) return reject("no plan is recorded yet. Call again with `note` = the plan you showed the user, plus `inputs`.");
-  if (awaitingReply(session)) {
-    session.awaitingCalls += 1;
-    return reject("the plan is recorded and the user has not replied yet. Do not call any tool. END YOUR TURN now.");
-  }
-  if (!input.user_approved) return reject("pass user_approved=true once the user approved, or a revised `note`.");
-  return approvePlan(sessionId, session);
+  return planStage(session, input, {
+    sameInputs: (given) => sameInputs(given, session.inputs),
+    submit: (call) => submitPlan(session, call),
+    approve: () => approvePlan(sessionId, session),
+  });
 }
 
 // ---------------------------------------------------------------- execute / resolve
