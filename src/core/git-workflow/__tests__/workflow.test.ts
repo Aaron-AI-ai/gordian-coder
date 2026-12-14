@@ -284,6 +284,42 @@ describe("sync", () => {
   });
 });
 
+describe("a merge left in progress outside the workflow", () => {
+  function leftMerge(branch: string): string {
+    const w = makeWorktree(branch);
+    put(repo, "A.java", "class A {\n  int v = 2;\n}\n");
+    git(repo, "commit", "-qam", "base side");
+    put(w, "A.java", "class A {\n  int v = 3;\n}\n");
+    git(w, "commit", "-qam", "work side");
+    spawnSync("git", ["merge", "--no-edit", "develop"], { cwd: w });
+    return w;
+  }
+
+  test("sync with the same base resumes it: plan, then execute goes to resolve", () => {
+    leftMerge("feature/x");
+    const approved = approve({ action: "sync", branch: "feature/x", base: "develop" });
+    expect(approved).toMatch(/Plan approved/);
+    expect(approved).toMatch(/already in progress: do not run git merge again/);
+    expect(done({ stage: "execute" })).toMatch(/Merge conflicts in: A.java/);
+  });
+
+  test("it can be aborted from the execute stage it lands in", () => {
+    const w = leftMerge("feature/x");
+    approve({ action: "sync", branch: "feature/x", base: "develop" });
+    expect(done({ stage: "execute", abort: true })).toMatch(/Merge aborted/);
+    expect(spawnSync("git", ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], { cwd: w }).status).not.toBe(0);
+  });
+
+  test("a different base or a commit are refused with a way out", () => {
+    leftMerge("feature/x");
+    git(repo, "branch", "other", "develop~1");
+    expect(done({ stage: "plan", note: "p", inputs: { action: "sync", branch: "feature/x", base: "other" } })).toMatch(/merging develop|base "develop"|not other/);
+    endSession(SID);
+    startSession(SID, "요청", repo);
+    expect(done({ stage: "plan", note: "p", inputs: { action: "commit", branch: "feature/x", message: "feat: 수정" } })).toMatch(/action "sync"/);
+  });
+});
+
 describe("cleanup", () => {
   test("refuses uncommitted changes and commits that are neither merged nor pushed", () => {
     const dir = makeWorktree("feature/v");

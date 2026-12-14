@@ -135,4 +135,23 @@ describe("planStage", () => {
     expect(seen[1]).toEqual({ module: "x-batch", files: ["A.java"] });
     expect(s.draftInputs).toBeUndefined();
   });
+
+  test("after a rejected plan, a call with only the missing field (no note) reuses the rejected note", () => {
+    // Live log: the model resent just { branch } without a note and got "no plan is recorded yet".
+    const s = fresh();
+    const rejecting = {
+      sameInputs: () => false,
+      submit: (call: PlanCall<In>) => {
+        if (!call.inputs?.module || !call.inputs.files?.length) return "Rejected: incomplete";
+        s.plan = call.note;
+        s.inputs = call.inputs as In;
+        s.planAt = 100;
+        return "Plan recorded.";
+      },
+      approve: () => "Plan approved.",
+    };
+    planStage(s, { note: "p", inputs: { module: "x-batch" } }, rejecting);
+    expect(planStage(s, { inputs: { files: ["A.java"] } }, rejecting)).toBe("Plan recorded.");
+    expect(s.plan).toBe("p");
+  });
 });

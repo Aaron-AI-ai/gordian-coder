@@ -230,6 +230,9 @@ function executeSteps(session: GitSession): string[] {
       `Call ${STAGE_TOOL} with stage "execute". If the approved resolution cannot be carried out, tell the user and, if they want to give up, call it with abort=true (the plugin runs \`git merge --abort\`).`,
     ];
   }
+  if (session.worktree && merging(session.worktree)) {
+    return [run, `The merge of ${base} is already in progress: do not run git merge again and do not edit anything. Call ${STAGE_TOOL} with stage "execute" now; with conflicts the plugin moves you to resolve. If the user wants to give up the merge, call it with abort=true.`];
+  }
   return [
     run,
     `${base.startsWith("origin/") ? "`git fetch origin`, then " : ""}\`git merge --no-edit ${base}\`.`,
@@ -396,7 +399,18 @@ function submitPlan(session: GitSession, input: GitStageInput): string {
     case "sync": {
       wt = worktreeOf(root, branch);
       if (!wt) return reject(`${branch} has no worktree under ${WORKTREE_DIR}/. /f-git-workflow works only in the worktrees it creates; start one with action "start".`);
-      if (merging(wt)) return reject(`a merge is in progress in ${wt}. Finish it with action "sync" or ask the user.`);
+      if (merging(wt)) {
+        // A merge left in progress (an earlier session, or git run outside the workflow): sync resumes it.
+        const merged = git(wt, "for-each-ref", "--points-at", "MERGE_HEAD", "--format=%(refname:short)", "refs/heads", "refs/remotes");
+        const names = merged.ok ? lines(merged.out) : [];
+        const way = names.length > 0 ? `action "sync" with base "${names[0]}"` : `action "sync" with the branch being merged as base`;
+        if (action === "commit") return reject(`a merge is in progress in ${wt}. Plan ${way} to resolve or abort it first.`);
+        const mergeHead = git(wt, "rev-parse", "MERGE_HEAD").out.trim();
+        const baseHead = git(wt, "rev-parse", base).out.trim();
+        if (mergeHead !== baseHead) return reject(`a merge is in progress in ${wt}, merging ${names.join(", ") || mergeHead.slice(0, 8)}, not ${base}. Plan ${way} to resolve or abort it first.`);
+        risks.push(`a merge of ${base} into ${branch} is already in progress (started outside this workflow); it will be continued: conflicts get a proposal for your approval, or you can abort it.`);
+        break;
+      }
       if (action === "commit") {
         if (!message) return reject("`message` is required for commit: the Korean commit message in the skill's format.");
         const problems = checkCommitMessage(message);

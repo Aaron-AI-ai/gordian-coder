@@ -53,6 +53,8 @@ export interface PlanSession<I> extends PlanGateState {
   inputs?: I;
   /** Inputs of plan calls rejected before any plan was recorded; the next call is laid over them. */
   draftInputs?: Partial<I>;
+  /** The note of that rejected call, for a follow-up that sends only the missing fields. */
+  draftNote?: string;
 }
 
 /** The plan fields of a stage call. */
@@ -81,13 +83,17 @@ export interface PlanStageHooks<I, C extends PlanCall<I>> {
 export function planStage<I extends object, C extends PlanCall<I>>(session: PlanSession<I>, call: C, hooks: PlanStageHooks<I, C>): string {
   // A rejected call's fields count too: a model that resends only what the rejection named must not lose the rest.
   const given = overlayInputs(call.inputs, session.inputs ?? (session.draftInputs as I | undefined));
+  // ...and so does its note: models often resend just the field the rejection named.
+  if (call.note === undefined && !session.plan && session.draftNote !== undefined && call.inputs !== undefined) call = { ...call, note: session.draftNote };
   if (given !== undefined) call = { ...call, inputs: given };
   const inputsChanged = call.inputs !== undefined && !hooks.sameInputs(call.inputs);
   const reworded = call.note !== session.plan && !call.user_approved;
   if (call.note !== undefined && (!session.plan || inputsChanged || reworded)) {
     const recorded = session.inputs;
     const out = hooks.submit(call, inputsChanged);
-    session.draftInputs = session.inputs === recorded ? call.inputs : undefined;
+    const rejected = session.inputs === recorded;
+    session.draftInputs = rejected ? call.inputs : undefined;
+    session.draftNote = rejected ? call.note : undefined;
     return out;
   }
   if (!session.plan || session.planAt === undefined) return "Rejected: no plan is recorded yet. Call again with `note` = the full plan text you showed the user, plus `inputs`. Do not repeat a call without `note`.";
