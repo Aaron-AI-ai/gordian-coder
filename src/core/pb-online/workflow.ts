@@ -272,7 +272,7 @@ export function gateTool(sessionId: string, tool: string, args: Record<string, u
 }
 
 /** The single JSON body after the `Resource:`/`MIME:` header, or undefined. */
-function jsonBody(output: string): Record<string, unknown> | undefined {
+export function jsonBody(output: string): Record<string, unknown> | undefined {
   const start = output.indexOf("{");
   if (start < 0) return undefined;
   try {

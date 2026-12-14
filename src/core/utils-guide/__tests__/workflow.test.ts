@@ -1,86 +1,92 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import * as fs from "node:fs";
-import * as os from "node:os";
-import * as path from "node:path";
 import { completeStage, endSession, gateTool, getSession, noteToolResult, renderStageGuide, startSession } from "../workflow";
 
 const SID = "ug-1";
-const GUIDE = "/p/.opencode/skills/f-pb-fico-utils-guide/references/fico-fwk-core/dateutils-guide.en.md";
-const DATE_SECTION = "### getDaysBetween(String, String)\n```java\npublic static int getDaysBetween(String fromDate, String toDate)\n```";
-let cwd: string;
+const row = (className: string, methodName: string) => ({
+  className,
+  methodName,
+  importInfo: `kr.co.openlabs.fico.framework.utils.${className}`,
+  signature: `${className}.${methodName}(a, b)`,
+});
+const body = (data: unknown[]) => `Resource: x\nMIME: application/json\n${JSON.stringify({ message: { successCd: 0 }, data, success: true })}`;
+const DATE_CLASS = body([row("DateUtils", "getDaysBetween"), row("DateUtils", "getAge")]);
 
-const read = (filePath: string, output: string) => noteToolResult(SID, "read", {}, output, { filePath });
+const fetch = (uri: string, output: string, server = "fico-mcp") => noteToolResult(SID, "read_mcp_resource", { server, uri }, output);
 const answer = (functions: Array<{ class: string; method: string }>, note = "DateUtils.getDaysBetween 을 쓰세요") =>
   completeStage(SID, { stage: "answer", note, functions });
 
 beforeEach(() => {
-  cwd = fs.mkdtempSync(path.join(os.tmpdir(), "utils-guide-"));
-  startSession(SID, "두 날짜 사이 일수 구하는 함수?", cwd);
+  startSession(SID, "두 날짜 사이 일수 구하는 함수?", "/p");
 });
 
 afterEach(() => {
   endSession(SID);
-  fs.rmSync(cwd, { recursive: true, force: true });
 });
 
 describe("gate", () => {
-  test("blocks writes, bash and task, allows reading", () => {
+  test("blocks writes, bash and task, allows the skill and fico-mcp reads", () => {
     for (const tool of ["write", "edit", "apply_patch", "bash", "task"]) expect(gateTool(SID, tool, {})).toMatch(/not allowed/);
-    for (const tool of ["skill", "read", "grep", "glob"]) expect(gateTool(SID, tool, {})).toBeNull();
+    for (const tool of ["skill", "read_mcp_resource", "list_mcp_resources"]) expect(gateTool(SID, tool, {})).toBeNull();
   });
 
   test("is silent outside the workflow", () => {
     expect(gateTool("other", "write", {})).toBeNull();
   });
 
-  test("the guide names the skill and the stage tool", () => {
+  test("the guide names the skill, the stage tool and both fico-mcp lookups", () => {
     const guide = renderStageGuide("answer");
-    expect(guide).toContain("f-pb-fico-utils-guide");
-    expect(guide).toContain("f_pb_fico_utils_guide_stage");
+    expect(guide).toContain("f-pb-utils-guide");
+    expect(guide).toContain("f_pb_utils_guide_stage");
+    expect(guide).toContain("fico://utils/{keyword}");
+    expect(guide).toContain("fico://utils/class/{ClassName}");
   });
 });
 
 describe("answer", () => {
-  test("refuses an answer before any guide was read", () => {
-    expect(answer([])).toMatch(/^Rejected: .*no guide/);
+  test("refuses an answer before any fico-mcp lookup", () => {
+    expect(answer([])).toMatch(/^Rejected: .*fico:\/\/utils/s);
     expect(getSession(SID)).toBeDefined();
   });
 
   test("refuses a missing note", () => {
-    read(GUIDE, DATE_SECTION);
+    fetch("fico://utils/class/DateUtils", DATE_CLASS);
     expect(completeStage(SID, { stage: "answer", functions: [] })).toMatch(/^Rejected: .*note/);
   });
 
-  test("refuses a function whose guide was not read", () => {
-    read(GUIDE, DATE_SECTION);
-    expect(answer([{ class: "StringUtils", method: "isEmpty" }])).toMatch(/^Rejected: .*stringutils-guide\.en\.md/s);
-  });
-
-  test("refuses a method that is not in what was read of its guide", () => {
-    read(GUIDE, DATE_SECTION);
+  test("refuses a function fico-mcp did not return", () => {
+    fetch("fico://utils/class/DateUtils", DATE_CLASS);
+    expect(answer([{ class: "StringUtils", method: "isEmpty" }])).toMatch(/^Rejected: .*StringUtils\.isEmpty.*fico:\/\/utils\/class\/StringUtils/s);
     expect(answer([{ class: "DateUtils", method: "getDaysDiff" }])).toMatch(/^Rejected: .*DateUtils\.getDaysDiff/s);
   });
 
-  test("a grep hit counts as reading that guide", () => {
-    noteToolResult(SID, "grep", {}, `Found 1 matches\n${GUIDE}:\n  Line 120: public static int getDaysBetween(String fromDate, String toDate)`, { pattern: "Between" });
-    expect(answer([{ class: "DateUtils", method: "getDaysBetween" }])).toMatch(/^Answer accepted/);
+  test("accepts functions from a keyword search, a class lookup or the full list, matching the class by simple name or FQCN", () => {
+    fetch("fico://utils/mask", body([row("StringUtils", "masking")]));
+    fetch("fico://utils/class/DateUtils", DATE_CLASS);
+    expect(
+      answer([
+        { class: "StringUtils", method: "masking" },
+        { class: "kr.co.openlabs.fico.framework.utils.DateUtils", method: "getAge" },
+      ]),
+    ).toMatch(/^Answer accepted/);
   });
 
-  test("reads of other files do not count", () => {
-    read("/p/src/Foo.java", "getDaysBetween(");
-    expect(answer([{ class: "DateUtils", method: "getDaysBetween" }])).toMatch(/^Rejected/);
+  test("a failed or foreign lookup does not count", () => {
+    fetch("fico://utils/class/DateUtils", 'Resource: x\nMIME: application/json\n{"error": "[401] Unauthorized", "status": 401}');
+    fetch("fico://utils/class/DateUtils", DATE_CLASS, "other");
+    fetch("fico://databases", DATE_CLASS);
+    expect(answer([{ class: "DateUtils", method: "getDaysBetween" }])).toMatch(/^Rejected: .*fico:\/\/utils/s);
   });
 
-  test("a verified answer closes the session and writes no file", () => {
-    read(GUIDE, DATE_SECTION);
+  test("an empty but successful lookup allows a no-util answer, not a made-up function", () => {
+    fetch("fico://utils/lzo", body([]));
+    expect(answer([{ class: "CompressionUtils", method: "compressLzo" }])).toMatch(/^Rejected/);
+    expect(answer([], "등록된 FICO Util 이 없습니다")).toMatch(/^Answer accepted/);
+  });
+
+  test("a verified answer closes the session", () => {
+    fetch("fico://utils/class/DateUtils", DATE_CLASS);
     expect(answer([{ class: "DateUtils", method: "getDaysBetween" }])).toMatch(/^Answer accepted/);
     expect(getSession(SID)).toBeUndefined();
-    expect(fs.readdirSync(cwd)).toEqual([]);
-  });
-
-  test("an answer with no function (no util exists) is accepted once a guide was read", () => {
-    read(GUIDE, DATE_SECTION);
-    expect(answer([], "해당 기능의 FICO Util 은 없습니다")).toMatch(/^Answer accepted/);
   });
 
   test("refuses the wrong stage name", () => {
