@@ -21,7 +21,8 @@ describe("utils-guide module", () => {
     const cmd = cfg.command![COMMAND_NAME]!;
     expect(cmd.description).toContain("Util");
     expect(cmd.template).toContain(STAGE_TOOL);
-    expect(cmd.template).toContain("f-pb-fico-utils-guide");
+    expect(cmd.template).toContain("f-pb-utils-guide");
+    expect(cmd.template).toContain("fico://utils/class/{ClassName}");
     expect(cmd.template).toContain("$ARGUMENTS");
   });
 
@@ -49,11 +50,12 @@ describe("utils-guide module", () => {
     expect(() => m.toolBefore!("read", SID, { filePath: "x" })).not.toThrow();
   });
 
-  test("a guide read is recorded, and the stage tool closes the session", async () => {
+  test("a fico-mcp Util lookup is recorded", async () => {
     const m = mod();
     await run(m, COMMAND_NAME);
-    m.toolAfter!("read", SID, {}, "public static int getDaysBetween(String a, String b)", { filePath: "/x/references/c/dateutils-guide.en.md" });
-    expect(getSession(SID)!.seen.has("dateutils-guide.en.md")).toBe(true);
+    const out = 'Resource: x\nMIME: application/json\n{"data":[{"className":"DateUtils","methodName":"getDaysBetween"}],"success":true}';
+    m.toolAfter!("read_mcp_resource", SID, { server: "fico-mcp", uri: "fico://utils/class/DateUtils" }, out, {});
+    expect(getSession(SID)!.known.has("dateutils#getDaysBetween")).toBe(true);
     expect(Object.keys(m.tools[STAGE_TOOL]!.args).sort()).toEqual(["functions", "note", "stage"]);
   });
 

@@ -43,7 +43,6 @@ beforeEach(() => {
   write(path.join(assets, "fico-ai/skills", SQL_SKILL_NAME, "SKILL.md"), "sql skill");
   write(path.join(assets, "fico-ai/skills", MAPPER_SKILL_NAME, "SKILL.md"), "mapper skill");
   write(path.join(assets, "fico-ai/skills", BATCH_SKILL_NAME, "SKILL.md"), "batch skill");
-  write(path.join(assets, "fico-ai/skills", UTILS_GUIDE_SKILL_NAME, "references/core/dateutils-guide.en.md"), "guide");
   write(path.join(assets, "fico-ai/skills", UTILS_GUIDE_SKILL_NAME, "SKILL.md"), "utils skill");
   write(path.join(assets, "fico-ai/skills/other-vendored/SKILL.md"), "other");
   write(path.join(assets, "fico-ai/rules/fico-overview.md"), "rule");
@@ -155,7 +154,7 @@ describe("skill install", () => {
     expect(fs.existsSync(path.join(skills, UNIT_TEST_SKILL_NAME, "SKILL.md"))).toBe(true);
     expect(fs.readFileSync(path.join(skills, SQL_SKILL_NAME, "SKILL.md"), "utf-8")).toBe("sql skill");
     expect(fs.readFileSync(path.join(skills, MAPPER_SKILL_NAME, "SKILL.md"), "utf-8")).toBe("mapper skill");
-    expect(fs.existsSync(path.join(skills, UTILS_GUIDE_SKILL_NAME, "references/core/dateutils-guide.en.md"))).toBe(true);
+    expect(fs.readFileSync(path.join(skills, UTILS_GUIDE_SKILL_NAME, "SKILL.md"), "utf-8")).toBe("utils skill");
     expect(fs.existsSync(path.join(skills, "other-vendored"))).toBe(false);
     expect(skillDrift(assets, skills)).toEqual([]);
   });

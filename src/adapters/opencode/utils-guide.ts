@@ -1,5 +1,5 @@
 /**
- * /f-pb-fico-utils-guide wiring for the OpenCode plugin. Every hook is a no-op unless
+ * /f-pb-utils-guide wiring for the OpenCode plugin. Every hook is a no-op unless
  * the session started this workflow.
  */
 
