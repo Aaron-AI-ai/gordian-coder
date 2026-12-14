@@ -18,6 +18,7 @@ import { createFUnittestAnalysisModule } from "./f-unittest-analysis";
 import { createSqlGenModule } from "./sql-gen";
 import { createMapperGenModule } from "./mapper-gen";
 import { createUtilsGuideModule } from "./utils-guide";
+import { createGitWorkflowModule } from "./git-workflow";
 
 /** OpenCode's `command.execute.before` (raw slash-command arguments; `parts`
  * is what the model receives). Declared here because the pinned plugin SDK
@@ -62,6 +63,7 @@ const factories: Array<(input: PluginInput) => OpenCodeModule> = [
   createSqlGenModule,
   createMapperGenModule,
   createUtilsGuideModule,
+  createGitWorkflowModule,
 ];
 
 export function createModules(input: PluginInput): OpenCodeModule[] {

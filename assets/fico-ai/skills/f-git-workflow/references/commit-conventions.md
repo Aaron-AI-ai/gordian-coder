@@ -1,5 +1,10 @@
 # Commit Conventions
 
+> **Project rules win over this file.** In /f-git-workflow the commit subject and body are written in **Korean**
+> (`feat(order): 주문 목록 페이징 추가`); the English examples below show the structure only. The "capitalize" and
+> "imperative mood" rules apply to English subjects only. Rebase, squash, amend of pushed commits and push are not
+> part of /f-git-workflow.
+
 ## Conventional Commits
 
 ### Specification
