@@ -14,7 +14,15 @@ import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { BATCH_SKILL_NAME } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
-import { type Stage, WRITES, snapshotFiles, targetsOf, toRelative } from "../pb-online/workflow";
+import {
+  MISSING_TOP_DIRS_MESSAGE,
+  type Stage,
+  WRITES,
+  missingTopDirs,
+  snapshotFiles,
+  targetsOf,
+  toRelative,
+} from "../pb-online/workflow";
 import { BATCH_CASES, type BatchPlanInputs, CASES, expectedFileSuffixes, inputProblems } from "./cases";
 import { mapperProblems } from "./mapper-index";
 import { checkBatchFile } from "./batch-check";
@@ -250,6 +258,8 @@ function submitPlan(session: BatchSession, input: BatchStageInput): string {
   const files = [...new Set(inputs.files.map((f) => normalizePath(session.cwd, f.trim())))];
   const outside = files.filter((f) => f === ".." || f.startsWith("../") || path.isAbsolute(f));
   if (outside.length > 0) return `Rejected: every file must be inside the project: ${outside.join(", ")}.`;
+  const missingDirs = missingTopDirs(session.cwd, files);
+  if (missingDirs.length > 0) return MISSING_TOP_DIRS_MESSAGE(session.cwd, missingDirs);
   const layout = fileProblems(inputs, files);
   if (layout.length > 0) return `Rejected: ${layout.join("\n")}`;
   const existing = files.filter((f) => fs.existsSync(path.resolve(session.cwd, f)));

@@ -16,9 +16,11 @@ import { DAEMON_SKILL_NAME, MCP_SERVER } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
 import {
   EMPTY_IO_MESSAGE,
+  MISSING_TOP_DIRS_MESSAGE,
   type Stage,
   WRITES,
   isFailedResource,
+  missingTopDirs,
   normalizeUri,
   snapshotFiles,
   specIoGap,
@@ -297,6 +299,8 @@ function submitPlan(session: DaemonSession, input: DaemonStageInput): string {
   const files = cleanFiles(inputs.files).map((f) => normalizePath(session.cwd, f));
   const outside = files.filter((f) => f === ".." || f.startsWith("../") || path.isAbsolute(f));
   if (outside.length > 0) return `Rejected: every file must be inside the project: ${outside.join(", ")}.`;
+  const missingDirs = missingTopDirs(session.cwd, files);
+  if (missingDirs.length > 0) return MISSING_TOP_DIRS_MESSAGE(session.cwd, missingDirs);
   const layout = [`model/vo/${id}In.java`, `model/vo/${id}Out.java`, `service/${id}Service.java`];
   if (!layout.every((want) => files.some((f) => f === want || f.endsWith(`/${want}`)))) {
     return `Rejected: files must include the daemon module's ${layout.join(", ")} (full project-relative paths). Both VOs are always generated; never use Void.`;

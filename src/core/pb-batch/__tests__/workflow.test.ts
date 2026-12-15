@@ -136,6 +136,11 @@ describe("plan gate", () => {
     expect(out).toContain(STEP);
   });
 
+  test("rejects files under a directory the project does not have (paths from the git root)", () => {
+    const out = submit({ ...INPUTS, files: INPUTS.files.map((f) => `repo/${f}`) });
+    expect(out).toContain("repo is not a directory in the project root");
+  });
+
   test("rejects paths outside the project", () => {
     expect(submit({ ...INPUTS, files: [JOB, STEP, `../${DTO}`] })).toContain("inside the project");
   });

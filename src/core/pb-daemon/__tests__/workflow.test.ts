@@ -33,6 +33,7 @@ let cwd: string;
 
 beforeEach(() => {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pb-daemon-"));
+  fs.mkdirSync(path.join(cwd, "d-daemon"));
   startSession(SID, "SONAS003", cwd);
   fetch("SONAS003", SPEC_OK);
 });
@@ -134,8 +135,17 @@ describe("plan gate", () => {
     expect(getSession(SID)!.plan).toBeUndefined();
   });
 
+  test("files under a directory the project does not have are refused (paths from the git root)", () => {
+    const out = submit({ ...INPUTS, files: INPUTS.files.map((f) => `on-test-lab/${f}`) });
+    expect(out).toContain("on-test-lab is not a directory in the project root");
+    expect(getSession(SID)!.plan).toBeUndefined();
+    expect(submit(INPUTS)).toContain("Plan recorded");
+  });
+
   test("execute writes only the exact planned path, not an existing same-named file deeper in the tree", () => {
     fs.mkdirSync(path.join(cwd, BASE, "service"), { recursive: true });
+    fs.mkdirSync(path.join(cwd, "model"));
+    fs.mkdirSync(path.join(cwd, "service"));
     fs.writeFileSync(path.join(cwd, SERVICE), "existing");
     submit({ ...INPUTS, files: ["model/vo/SONAS003In.java", "model/vo/SONAS003Out.java", "service/SONAS003Service.java"] });
     noteUserMessage(SID, Date.now() + 1);
