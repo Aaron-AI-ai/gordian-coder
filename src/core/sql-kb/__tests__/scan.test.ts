@@ -51,7 +51,7 @@ describe("findUsages", () => {
   test("queryId strings", () => {
     write(root, "settings.gradle", "rootProject.name = 'shop'\ninclude 'shop-online', 'shop-batch'\n");
     write(root, "shop-batch/src/main/java/a/Step.java", `class Step {\n  Object reader() {\n    return b.queryId("${NS}.selectOrder");\n  }\n}\n`);
-    expect(findUsages(root, ids).get(`${NS}.selectOrder`)).toContainEqual({ file: path.join(root, "shop-batch/src/main/java/a/Step.java"), method: "reader", line: 3, via: "queryId" });
+    expect(findUsages(root, ids).get(`${NS}.selectOrder`)).toContainEqual({ file: path.join(root, "shop-batch/src/main/java/a/Step.java"), method: "reader", line: 3, via: "queryId", test: false });
   });
 
   test("a mapper of the same simple name from another package does not count", () => {

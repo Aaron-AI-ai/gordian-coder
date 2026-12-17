@@ -84,8 +84,8 @@ function readDoc(file: string): { stored?: Stored; memo: string; review: boolean
   } catch {
     stored = undefined;
   }
-  const at = raw.indexOf(`\n${MEMO}\n`);
-  const memo = at < 0 ? "" : raw.slice(at + MEMO.length + 2).replace(DESC, "").trim();
+  const heading = /^##[ \t]*메모[ \t]*$/m.exec(raw);
+  const memo = heading ? raw.slice(heading.index + heading[0].length).replace(DESC, "").trim() : "";
   return { stored, memo, review: value(front(raw), "review") === "caution", raw };
 }
 
@@ -111,7 +111,8 @@ export function planEntries(scan: Scan, outDir: string): { entries: Entry[]; rem
   const usages = findUsages(scan.root, [...new Map(ids.map((i) => [`${i.namespace}.${i.id}`, i])).values()]);
   const manual = handWritten(outDir);
   const entries: Entry[] = [];
-  const removed: string[] = [];
+  // Keys each scanned XML still has, by its project-relative path.
+  const present = new Map<string, Set<string>>();
 
   for (const source of scan.sources) {
     const taken = new Set<string>();
@@ -129,20 +130,30 @@ export function planEntries(scan: Scan, outDir: string): { entries: Entry[]; rem
           : old.stored?.hash === hashOf(statement) ? "same" : "changed";
       entries.push({ key, statement, source, usages: usages.get(`${source.mapper.namespace}.${statement.id}`) ?? [], status });
     }
-    // ponytail: only XMLs still present are compared; a deleted XML keeps its documents as they are.
-    for (const file of markdownFiles(path.join(outDir, source.dir))) {
-      const name = path.basename(file, ".md");
-      const meta = front(fs.readFileSync(file, "utf-8"));
-      if (!taken.has(name) && value(meta, "sql_hash") && value(meta, "status") !== "removed") removed.push(`${source.dir}/${name}`);
-    }
+    present.set(sourcePath(scan, source), new Set([...taken].map((n) => `${source.dir}/${n}`)));
+  }
+
+  const projects = new Set(scan.sources.map((s) => s.project));
+  const removed: string[] = [];
+  for (const file of markdownFiles(outDir)) {
+    const meta = front(fs.readFileSync(file, "utf-8"));
+    const source = value(meta, "source");
+    if (!source || !value(meta, "sql_hash") || value(meta, "status") === "removed" || !projects.has(value(meta, "project") ?? "")) continue;
+    const key = path.relative(outDir, file).split(path.sep).join("/").slice(0, -3);
+    const keys = present.get(source);
+    // Its XML was scanned without it, or is gone.
+    if (keys ? !keys.has(key) : !fs.existsSync(path.join(scan.root, source))) removed.push(key);
   }
   return { entries, removed };
 }
 
+const sourcePath = (scan: Scan, source: XmlSource): string => path.relative(scan.root, source.file).split(path.sep).join("/");
+
 export function markRemoved(keys: string[], outDir: string): void {
   for (const key of keys) {
     const file = docFile(outDir, key);
-    writeFile(file, fs.readFileSync(file, "utf-8").replace(/^---\r?\n/, "---\nstatus: removed\n"));
+    const gone = fs.readFileSync(file, "utf-8").replace(/^---\r?\n/, "---\nstatus: removed\n");
+    writeFile(file, gone.replace(/^reference: .*$/m, 'reference: "caution"'));
   }
 }
 
@@ -161,12 +172,16 @@ function usageLine(u: Usage, scan: Scan, outDir: string, key: string): string {
   return `- [${path.basename(u.file)}:${u.line}](${encodeURI(link)}#L${u.line}) ${what}`;
 }
 
-function render(entry: Entry, scan: Scan, known: Set<string>, outDir: string, old: ReturnType<typeof readDoc>, updated: string): string {
+function render(entry: Entry, scan: Scan, known: (key: string) => boolean, outDir: string, old: ReturnType<typeof readDoc>, updated: string): string {
   const { key, statement: s, source } = entry;
   const d = old.stored;
   const tables = tablesOf([s.sql, ...s.fragments.map((f) => f.sql)].join("\n"));
   const patterns = [...new Set((d?.patterns ?? []).map((p) => patternName(p.name)))];
-  const cautions = [...cautionsOf(s.kind, s.sql), ...(d?.caution ? [d.caution] : [])];
+  const cautions = [
+    ...cautionsOf(s.kind, [s.sql, ...s.fragments.map((f) => f.sql)].join("\n")),
+    ...s.unresolved.map((id) => `include \`${id}\`를 찾지 못해 SQL이 불완전하다.`),
+    ...(d?.caution ? [d.caution] : []),
+  ];
   const reference = old.review || cautions.length > 0 ? "caution" : "recommended";
   const list = (name: string, items: string[]): string[] => (items.length ? [`${name}:`, ...items.map((i) => `  - ${yaml(i)}`)] : [`${name}: []`]);
   const tags = ["sql", `sql/${s.kind}`, ...(d ? [`sql/${slug(d.domain)}/${slug(d.category)}`, `sql/shape/${d.result_shape}`] : [])];
@@ -190,7 +205,7 @@ function render(entry: Entry, scan: Scan, known: Set<string>, outDir: string, ol
     `statement_id: ${s.id}`,
     `parameter_type: ${yaml(s.parameterType ?? "")}`,
     `result_type: ${yaml(s.resultType ?? "")}`,
-    `source: ${yaml(path.relative(scan.root, source.file).split(path.sep).join("/"))}`,
+    `source: ${yaml(sourcePath(scan, source))}`,
     ...list("tables", tables.map((t) => `[[${t}]]`)),
     ...list("patterns", patterns.map((p) => `[[${p}]]`)),
     `search_when: ${yaml(d?.search_when ?? "")}`,
@@ -205,7 +220,7 @@ function render(entry: Entry, scan: Scan, known: Set<string>, outDir: string, ol
     const fence = text.includes("```") ? "````" : "```";
     return [`${fence}${text.includes("</") ? "xml" : "sql"}`, text, fence, ""];
   };
-  const similar = (d?.similar ?? []).filter((k) => known.has(k) && k !== key).map((k) => `- [[${k}|${path.posix.basename(k)}]]`);
+  const similar = (d?.similar ?? []).filter((k) => known(k) && k !== key).map((k) => `- [[${k}|${path.posix.basename(k)}]]`);
 
   return [
     ...meta,
@@ -224,7 +239,7 @@ function render(entry: Entry, scan: Scan, known: Set<string>, outDir: string, ol
     "",
     "## 사용처",
     "",
-    ...(entry.usages.length ? entry.usages.map((u) => usageLine(u, scan, outDir, key)) : ["- 사용처 없음"]),
+    ...(entry.usages.length ? usageLines(entry.usages, scan, outDir, key) : ["- 사용처 없음"]),
     "",
     ...section("작성 포인트", (d?.notes ?? []).map((n) => `- ${n}`)),
     ...section("주의", [...cautions, ...(d?.warnings ?? [])].map((w) => `> [!warning] ${cell(w)}\n`)),
@@ -237,14 +252,30 @@ function render(entry: Entry, scan: Scan, known: Set<string>, outDir: string, ol
   ].join("\n");
 }
 
+/** Main code line by line; test code one line per file, so it does not bury the real callers. */
+function usageLines(usages: Usage[], scan: Scan, outDir: string, key: string): string[] {
+  const tests = new Map<string, Usage[]>();
+  for (const u of usages) if (u.test) tests.set(u.file, [...(tests.get(u.file) ?? []), u]);
+  return [
+    ...usages.filter((u) => !u.test).map((u) => usageLine(u, scan, outDir, key)),
+    ...[...tests.values()].map((list) => `${usageLine(list[0]!, scan, outDir, key)} · 테스트 ${list.length}곳`),
+  ];
+}
+
 const today = (): string => new Date().toLocaleDateString("sv-SE");
 
 /** Writes the doc only when something besides its date changed. */
-function writeDoc(entry: Entry, scan: Scan, known: Set<string>, outDir: string, old: ReturnType<typeof readDoc>): void {
+function writeDoc(entry: Entry, scan: Scan, known: (key: string) => boolean, outDir: string, old: ReturnType<typeof readDoc>): void {
   const file = docFile(outDir, entry.key);
   if (old.raw !== undefined && render(entry, scan, known, outDir, old, value(front(old.raw), "updated") ?? "") === old.raw) return;
   writeFile(file, render(entry, scan, known, outDir, old, today()));
 }
+
+/** A similar statement of this scan, or one already documented in the folder. */
+const knownKeys = (entries: Entry[], outDir: string): ((key: string) => boolean) => {
+  const keys = new Set(entries.map((e) => e.key));
+  return (key) => keys.has(key) || (!key.split("/").includes("..") && fs.existsSync(docFile(outDir, key)));
+};
 
 const tableDoc = (name: string, description: string): string =>
   ["---", "type: Table", `title: ${name}`, `description: ${yaml(description)}`, `table_name: ${name.toUpperCase()}`, "tags:", "  - sql-table", "---", "", `# ${name}`, "", description, "", "## 이 테이블을 쓰는 SQL", "", "![[sqls.base#이 문서를 참조하는 SQL]]", ""].join("\n");
@@ -252,7 +283,7 @@ const tableDoc = (name: string, description: string): string =>
 export function writeEntries(scan: Scan, entries: Entry[], outDir: string): void {
   writeIfMissing(path.join(outDir, "sqls-home.md"), HOME);
   writeIfMissing(path.join(outDir, "sqls.base"), BASE);
-  const known = new Set(entries.map((e) => e.key));
+  const known = knownKeys(entries, outDir);
   for (const entry of entries) {
     if (entry.status === "documented") continue;
     writeDoc(entry, scan, known, outDir, readDoc(docFile(outDir, entry.key)));
@@ -271,7 +302,7 @@ export function writeEntries(scan: Scan, entries: Entry[], outDir: string): void
 export function applyDescription(entry: Entry, description: Description, scan: Scan, entries: Entry[], outDir: string): void {
   const old = readDoc(docFile(outDir, entry.key));
   old.stored = { ...description, hash: hashOf(entry.statement) };
-  writeDoc(entry, scan, new Set(entries.map((e) => e.key)), outDir, old);
+  writeDoc(entry, scan, knownKeys(entries, outDir), outDir, old);
 
   for (const p of description.patterns ?? []) {
     const name = patternName(p.name);

@@ -4,7 +4,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type MapperXml, parseMapperXml } from "./mapper-xml";
+import { type MapperXml, includesOf, parseMapperXml } from "./mapper-xml";
 
 export interface XmlSource {
   /** Absolute path of the XML. */
@@ -31,6 +31,7 @@ export interface Usage {
   method: string;
   line: number;
   via: "mapper" | "queryId";
+  test: boolean;
 }
 
 const SKIP = new Set(["build", "bin", "target", "out", "node_modules"]);
@@ -96,12 +97,35 @@ function describeXml(root: string, project: string, file: string, mapper: Mapper
   return { file, dir, project, module, dbms, layer, mapper };
 }
 
+const isTest = (root: string, file: string): boolean => /(?:^|\/)src\/[^/]*test[^/]*\//i.test(posix(path.relative(root, file)));
+
+/** `<include refid="other.namespace.id"/>`: fill it in from the XML that has it. */
+function resolveIncludes(sources: XmlSource[]): void {
+  const all = new Map<string, { namespace: string; sql: string }>(sources.flatMap((s) => [...s.mapper.fragments].map(([id, sql]) => [`${s.mapper.namespace}.${id}`, { namespace: s.mapper.namespace, sql }] as const)));
+  for (const statement of sources.flatMap((s) => s.mapper.statements)) {
+    const queue = statement.unresolved.splice(0);
+    const seen = new Set(queue);
+    for (const id of queue) {
+      const found = all.get(id);
+      if (!found) {
+        statement.unresolved.push(id);
+        continue;
+      }
+      statement.fragments.push({ id, sql: found.sql });
+      for (const ref of includesOf(found.sql)) {
+        const next = all.has(ref) ? ref : `${found.namespace}.${ref}`;
+        if (!seen.has(next)) queue.push((seen.add(next), next));
+      }
+    }
+  }
+}
+
 export function scanTarget(target: string, cwd: string): Scan {
   const full = path.resolve(cwd, target);
   if (!fs.existsSync(full)) throw new Error(`target does not exist: ${full}`);
   const root = projectRoot(full, cwd);
   const project = projectName(root);
-  const files = !fs.statSync(full).isDirectory() ? [full] : full === root ? ownFiles(root, ".xml") : walk(full, ".xml");
+  const files = !fs.statSync(full).isDirectory() ? [full] : full === root ? ownFiles(root, ".xml").filter((f) => !isTest(root, f)) : walk(full, ".xml");
   const sources: XmlSource[] = [];
   const broken: string[] = [];
   for (const file of files.sort()) {
@@ -112,6 +136,15 @@ export function scanTarget(target: string, cwd: string): Scan {
       broken.push(`${posix(path.relative(root, file))}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  // `resources/x.xml` and `resources/mapper/x.xml` name the same folder.
+  const taken = new Set<string>();
+  for (const source of sources) {
+    let dir = source.dir;
+    for (let n = 2; taken.has(dir.toLowerCase()); n++) dir = `${source.dir}-${n}`;
+    taken.add(dir.toLowerCase());
+    source.dir = dir;
+  }
+  resolveIncludes(sources);
   return { root, sources, broken };
 }
 
@@ -141,28 +174,49 @@ function sees(java: string, fqn: string): boolean {
   return new RegExp(`^\\s*(?:package\\s+${escape(pkg)}\\s*;|import\\s+${escape(pkg)}\\.\\*\\s*;)`, "m").test(java);
 }
 
+/** Offsets where the statement is run through its mapper interface. */
+function mapperCalls(java: string, namespace: string, id: string): number[] {
+  const simple = namespace.slice(namespace.lastIndexOf(".") + 1);
+  if (!java.includes(simple) || !java.includes(id) || !sees(java, namespace)) return [];
+  const type = `(?:${escape(namespace)}|${escape(simple)})`;
+  const call = `\\s*(?:\\.|::)\\s*${escape(id)}(?![\\w$])`;
+  const chained = `getMapper\\s*\\(\\s*${type}\\.class\\s*\\)`;
+  const offsets = [...java.matchAll(new RegExp(`${chained}${call}`, "g"))].map((m) => m.index + m[0].lastIndexOf(id));
+
+  const names = new Set([
+    ...[...java.matchAll(new RegExp(`(?<![\\w$])${type}\\s+([a-z_$][\\w$]*)\\s*[;=,):]`, "g"))].map((m) => m[1]!),
+    ...[...java.matchAll(new RegExp(`\\bvar\\s+([a-z_$][\\w$]*)\\s*=[^;]*${chained}`, "g"))].map((m) => m[1]!),
+  ]);
+  for (const name of names) {
+    // Every declaration of this name in the file, whatever its type: the nearest one above the call decides.
+    const declared = [...java.matchAll(new RegExp(`(?<![\\w$.])((?:[a-z_$][\\w$]*\\.)*[A-Z][\\w$.]*(?:<[^<>()]*>)?|var)\\s+${escape(name)}\\s*(?=[;=,):])(?=([^;]*))`, "g"))].map((m) => ({
+      at: m.index,
+      ours: m[1] === simple || m[1] === namespace || (m[1] === "var" && new RegExp(chained).test(m[2]!)),
+    }));
+    for (const m of java.matchAll(new RegExp(`(?<![\\w$])${escape(name)}${call}`, "g"))) {
+      const nearest = declared.filter((d) => d.at < m.index).at(-1) ?? declared[0];
+      if (nearest?.ours) offsets.push(m.index + m[0].lastIndexOf(id));
+    }
+  }
+  return offsets;
+}
+
 export function findUsages(root: string, ids: Array<{ namespace: string; id: string }>): Map<string, Usage[]> {
   const found = new Map<string, Usage[]>();
-  const isTest = (file: string): number => Number(/(?:^|\/)src\/[^/]*test[^/]*\//i.test(posix(path.relative(root, file))));
   // Main code first: it shows how the query is really used.
-  for (const file of ownFiles(root, ".java").sort((a, b) => isTest(a) - isTest(b) || a.localeCompare(b))) {
+  const files = ownFiles(root, ".java").sort((a, b) => Number(isTest(root, a)) - Number(isTest(root, b)) || a.localeCompare(b));
+  for (const file of files) {
     const java = uncomment(fs.readFileSync(file, "utf-8"));
     const lines = java.split("\n");
+    const lineOf = (offset: number): number => java.slice(0, offset).split("\n").length;
     for (const { namespace, id } of ids) {
       const key = `${namespace}.${id}`;
-      const patterns: Array<[RegExp, Usage["via"]]> = [];
-      if (java.includes(`"${key}"`)) patterns.push([new RegExp(escape(`"${key}"`)), "queryId"]);
-      const simple = namespace.slice(namespace.lastIndexOf(".") + 1);
-      if (java.includes(simple) && sees(java, namespace)) {
-        const names = [...java.matchAll(new RegExp(`(?<![\\w$])(?:${escape(namespace)}|${escape(simple)})\\s+([a-z_$][\\w$]*)\\s*[;=,)]`, "g"))].map((m) => escape(m[1]!));
-        if (names.length > 0) patterns.push([new RegExp(`(?<![\\w$])(?:${[...new Set(names)].join("|")})\\s*(?:\\.|::)\\s*${escape(id)}(?![\\w$])`), "mapper"]);
+      const hits = new Map<number, Usage["via"]>();
+      for (let at = java.indexOf(`"${key}"`); at >= 0; at = java.indexOf(`"${key}"`, at + 1)) hits.set(lineOf(at), "queryId");
+      for (const at of mapperCalls(java, namespace, id)) hits.set(lineOf(at), "mapper");
+      for (const [line, via] of [...hits].sort((a, b) => a[0] - b[0])) {
+        found.set(key, [...(found.get(key) ?? []), { file, method: enclosing(lines, line - 1), line, via, test: isTest(root, file) }]);
       }
-      if (patterns.length === 0) continue;
-      lines.forEach((line, i) => {
-        for (const [pattern, via] of patterns) {
-          if (pattern.test(line)) found.set(key, [...(found.get(key) ?? []), { file, method: enclosing(lines, i), line: i + 1, via }]);
-        }
-      });
     }
   }
   return found;

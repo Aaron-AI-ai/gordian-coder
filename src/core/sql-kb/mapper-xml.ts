@@ -10,8 +10,10 @@ export interface Statement {
   id: string;
   kind: StatementKind;
   sql: string;
-  /** `<sql>` fragments this statement includes (same file). */
+  /** `<sql>` fragments this statement includes. */
   fragments: Array<{ id: string; sql: string }>;
+  /** Includes not found in this file; the scan looks for them in the other XMLs. */
+  unresolved: string[];
   parameterType?: string;
   resultType?: string;
 }
@@ -19,6 +21,8 @@ export interface Statement {
 export interface MapperXml {
   namespace: string;
   statements: Statement[];
+  /** `<sql>` bodies by id. */
+  fragments: Map<string, string>;
 }
 
 const blank = (xml: string): string => xml.replace(/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>/g, (m) => " ".repeat(m.length));
@@ -55,6 +59,8 @@ function elements(xml: string, masked: string): Element[] {
   return out;
 }
 
+export const includesOf = (sql: string): string[] => [...sql.matchAll(/<include\b[^>]*?\brefid\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]!);
+
 export function parseMapperXml(xml: string): MapperXml | null {
   const masked = blank(xml);
   const root = /<mapper\b[^>]*>/.exec(masked);
@@ -63,24 +69,32 @@ export function parseMapperXml(xml: string): MapperXml | null {
 
   const all = elements(xml, masked);
   const fragments = new Map(all.filter((e) => e.tag === "sql").map((e) => [attr(e.attrs, "id") ?? "", e.inner]));
-  const included = (inner: string, seen: Set<string>): Statement["fragments"] =>
-    [...inner.matchAll(/<include\b[^>]*?\brefid\s*=\s*["']([^"']+)["']/g)].flatMap(([, ref]) => {
-      const id = ref!.startsWith(`${namespace}.`) ? ref!.slice(namespace.length + 1) : ref!;
-      const found = fragments.get(id);
-      if (found === undefined || seen.has(id)) return [];
+  const included = (inner: string, seen: Set<string>, unresolved: string[]): Statement["fragments"] =>
+    includesOf(inner).flatMap((ref) => {
+      const id = ref.startsWith(`${namespace}.`) ? ref.slice(namespace.length + 1) : ref;
+      if (seen.has(id)) return [];
       seen.add(id);
-      return [{ id, sql: body(found) }, ...included(found, seen)];
+      const found = fragments.get(id);
+      if (found === undefined) {
+        unresolved.push(id);
+        return [];
+      }
+      return [{ id, sql: body(found) }, ...included(found, seen, unresolved)];
     });
 
   const statements = all
     .filter((e) => e.tag !== "sql" && attr(e.attrs, "id"))
-    .map((e): Statement => ({
-      id: attr(e.attrs, "id")!,
-      kind: e.tag as StatementKind,
-      sql: body(e.inner),
-      fragments: included(e.inner, new Set()),
-      parameterType: attr(e.attrs, "parameterType"),
-      resultType: attr(e.attrs, "resultType") ?? attr(e.attrs, "resultMap"),
-    }));
-  return { namespace, statements };
+    .map((e): Statement => {
+      const unresolved: string[] = [];
+      return {
+        id: attr(e.attrs, "id")!,
+        kind: e.tag as StatementKind,
+        sql: body(e.inner),
+        fragments: included(e.inner, new Set(), unresolved),
+        unresolved,
+        parameterType: attr(e.attrs, "parameterType"),
+        resultType: attr(e.attrs, "resultType") ?? attr(e.attrs, "resultMap"),
+      };
+    });
+  return { namespace, statements, fragments: new Map([...fragments].map(([id, inner]) => [id, body(inner)])) };
 }
