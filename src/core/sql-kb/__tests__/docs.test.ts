@@ -121,3 +121,15 @@ describe("documents", () => {
     expect(doc).not.toContain("](");
   });
 });
+
+describe("names from the source never leave the output folder", () => {
+  test("project name and repeated statement ids with path characters", () => {
+    write(root, "settings.gradle", "rootProject.name = '../../escape'\n");
+    write(root, XML_PG, `<mapper namespace="${NS}"><select id="../../../x">SELECT a FROM t</select><select id="../../../x">SELECT b FROM t</select></mapper>`);
+    const { entries } = run();
+    for (const e of entries) {
+      expect(path.resolve(out, `${e.key}.md`).startsWith(out + path.sep)).toBe(true);
+      expect(e.key.split("/")).not.toContain("..");
+    }
+  });
+});

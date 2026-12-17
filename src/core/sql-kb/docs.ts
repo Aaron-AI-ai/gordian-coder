@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { cautionsOf, tablesOf } from "./facts";
 import type { Statement } from "./mapper-xml";
-import { type Scan, type Usage, type XmlSource, findUsages } from "./scan";
+import { type Scan, type Usage, type XmlSource, findUsages, safeSegment } from "./scan";
 import { HOME, BASE } from "./templates";
 
 export const RESULT_SHAPES = ["single", "list", "scalar", "none"] as const;
@@ -117,8 +117,9 @@ export function planEntries(scan: Scan, outDir: string): { entries: Entry[]; rem
     const taken = new Set<string>();
     for (const statement of source.mapper.statements) {
       // databaseId variants share an id.
-      let name = statement.id.replace(/[\\/:*?"<>|]/g, "_");
-      for (let n = 2; taken.has(name); n++) name = `${statement.id}-${n}`;
+      const base = safeSegment(statement.id);
+      let name = base;
+      for (let n = 2; taken.has(name); n++) name = `${base}-${n}`;
       taken.add(name);
       const key = `${source.dir}/${name}`;
       const old = readDoc(docFile(outDir, key));

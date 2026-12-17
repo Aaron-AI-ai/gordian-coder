@@ -58,10 +58,13 @@ function projectRoot(target: string, cwd: string): string {
   return path.relative(cwd, start).startsWith("..") ? start : cwd;
 }
 
+/** A name taken from a source file becomes one folder or file name, never a path. */
+export const safeSegment = (name: string): string => name.replace(/[\\/:*?"<>|]/g, "_").replace(/^\.+$/, "_");
+
 function projectName(root: string): string {
   const settings = settingsFile(root);
   const name = settings ? /rootProject\.name\s*=\s*["']([^"']+)["']/.exec(fs.readFileSync(settings, "utf-8"))?.[1] : undefined;
-  return name ?? path.basename(root);
+  return safeSegment(name ?? path.basename(root));
 }
 
 function describeXml(root: string, project: string, file: string, mapper: MapperXml): XmlSource {
