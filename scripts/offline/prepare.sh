@@ -135,7 +135,7 @@ log_step "4/5 배포 파일 복사"
 cp -R "$PROJECT_ROOT/dist" "$OFFLINE_DIR/project/dist"
 cp "$PROJECT_ROOT/package.json" "$OFFLINE_DIR/project/package.json"
 
-# fico-mcp 휠은 저장소에 없으니(.gitignore) 번들 전에 assets/fico-mcp/ 에 넣어 둔다:
+# fico-mcp 휠은 assets/fico-mcp/ 에 커밋되어 있다. fico-mcp를 바꾸면 다시 빌드해 교체한다:
 #   uv build --wheel --project <fico-mcp> --out-dir assets/fico-mcp
 # 휠은 정확히 하나여야 한다 — 여러 개면 무엇이 검사되고 무엇이 설치될지 알 수 없다.
 WHEELS=("$PROJECT_ROOT"/assets/fico-mcp/*.whl)
