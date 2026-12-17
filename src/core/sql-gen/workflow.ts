@@ -15,6 +15,7 @@ import { localFileStamp } from "../time";
 import { MCP_SERVER, SQL_SKILL_NAME } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
 import { type Stage, WRITES, isFailedResource, normalizeUri } from "../pb-online/workflow";
+import { SQL_KB_STEP } from "../sql-kb/consume";
 import { checkSql } from "./sql-check";
 
 export { SQL_SKILL_NAME as SKILL_NAME, MCP_SERVER, MAX_WAIT_CALLS };
@@ -40,6 +41,7 @@ export const STAGES: Record<SqlStageId, Stage> = {
       "If the request names neither the database type nor what the query should do, ask the user and END YOUR TURN before doing anything else.",
       "Read `fico://databases` to find the `db_id` and its `dbms` (oracle or postgresql).",
       "Read `fico://databases/{db_id}/tables/{table1,table2}/info` for every table the queries use, replacing every placeholder with a real value. If it fails, tell the user the error and END YOUR TURN. Never guess columns.",
+      SQL_KB_STEP,
       `Call ${STAGE_TOOL} with stage "plan", the plan as \`note\`, and \`inputs\` (db_id, dbms, tables, query_types). The plugin refuses a table whose schema was not fetched successfully. Write the plan for the user in your reply before this call; once it is accepted, END YOUR TURN. Any further tool call while the plan waits is refused, and repeated calls stop the turn.`,
       `After the user approves, call ${STAGE_TOOL} with stage "plan" and user_approved=true. If they ask for changes, submit a new \`note\` and ask again.`,
     ],

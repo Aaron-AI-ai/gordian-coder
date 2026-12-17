@@ -1,3 +1,4 @@
+import { SQL_KB_STEP } from "../../sql-kb/consume";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -277,4 +278,8 @@ describe("report", () => {
     done({ stage: "report", note: "s" });
     expect(fs.readdirSync(cwd)).toEqual([".fico"]);
   });
+});
+
+test("the plan stage looks at the SQL wiki before writing", () => {
+  expect(STAGES.plan.steps).toContain(SQL_KB_STEP);
 });
