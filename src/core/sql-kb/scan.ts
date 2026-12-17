@@ -62,7 +62,9 @@ function ownFiles(root: string, ext: string): string[] {
   const modules = [...text.matchAll(/^\s*include\b[\s(]*((?:["'][^"']+["'][\s,]*)+)/gm)]
     .flatMap((m) => [...m[1]!.matchAll(/["']([^"']+)["']/g)].map((q) => q[1]!.replace(/^:/, "").replace(/:/g, "/")));
   if (modules.length === 0) return walk(root, ext);
-  const dirs = ["src", ...modules].map((d) => path.join(root, d)).filter((d) => fs.existsSync(d));
+  // An include may not lead out of the project: its files would be read and written into the wiki.
+  const inside = (d: string): boolean => !/^(\.\.(\/|$)|\/)/.test(posix(path.relative(root, d))) && !path.isAbsolute(path.relative(root, d));
+  const dirs = ["src", ...modules].map((d) => path.resolve(root, d)).filter((d) => inside(d) && fs.existsSync(d));
   return [...new Set(dirs.flatMap((d) => walk(d, ext)))];
 }
 
@@ -87,7 +89,7 @@ function describeXml(root: string, project: string, file: string, mapper: Mapper
   const src = `/${rel}`.indexOf("/src/");
   const module = src > 0 ? rel.slice(0, src - 1) : "";
   const under = /(?:^|\/)resources\/(?:mapper\/)?(.*)$/.exec(rel)?.[1] ?? (module ? rel.slice(module.length + 1) : rel);
-  const dir = [project, module, under.replace(/\.xml$/, "")].filter(Boolean).join("/");
+  const dir = [project, ...`${module}/${under.replace(/\.xml$/, "")}`.split("/").filter(Boolean).map(safeSegment)].join("/");
   const parts = under.toLowerCase().split("/").slice(0, -1);
   const dbms = parts.includes("oracle") ? "oracle" : parts.some((p) => p.startsWith("postgres")) ? "postgresql" : "";
   const layer = LAYERS.find((l) => parts.includes(l)) ?? LAYERS.find((l) => module.endsWith(`-${l}`)) ?? "";

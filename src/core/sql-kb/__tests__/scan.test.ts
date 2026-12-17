@@ -81,3 +81,11 @@ describe("only the project's own sources", () => {
     expect(files.at(-1)).toContain("src/test/");
   });
 });
+
+test("an include that points outside the project is not read", () => {
+  const outside = path.join(path.dirname(root), `${path.basename(root)}-outside`);
+  write(outside, "src/main/resources/mapper/A.xml", MAPPER());
+  write(root, "settings.gradle", `rootProject.name = 'shop'\ninclude 'shop-online', '../${path.basename(outside)}'\n`);
+  expect(scanTarget(".", root).sources.map((s) => s.dir).filter((d) => d.includes(".."))).toEqual([]);
+  expect(scanTarget(".", root).sources).toHaveLength(2);
+});
