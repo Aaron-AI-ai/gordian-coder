@@ -26,6 +26,7 @@ import { getState, clearState, currentFile, isDone, rotateSubmitToken, type Revi
 import { fileRead, renderFileContent, sanitizeFindingLines, MAX_ITER } from "../tools/read";
 import { languageName } from "./prompt";
 import { guardExploration as guardScoped, MAX_DUP_CALLS, MAX_MISS_STREAK } from "../../guard";
+import { safeParseSubmit, submitErrorText } from "../../submit-args";
 export { MAX_DUP_CALLS, MAX_MISS_STREAK };
 
 import { targetPath } from "./segment";
@@ -222,9 +223,9 @@ export async function submitReview(payload: unknown, sessionId: string): Promise
       : null;
   };
 
-  const parsed = SubmitSchema.safeParse(payload);
+  const parsed = safeParseSubmit(SubmitSchema, payload);
   if (!parsed.success) {
-    const bounce = reject(`Invalid submission: ${parsed.error.message}`);
+    const bounce = reject(`Invalid submission: ${submitErrorText(parsed.error, payload)}`);
     if (bounce) return bounce;
     // Past the cap: salvage the findings of the last submit that DID parse
     // (bounced on coverage/degenerate/final check) — never commit an empty

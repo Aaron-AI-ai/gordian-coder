@@ -7,6 +7,7 @@
  * submission when the model simply stops (spec §13 #12).
  */
 import { z } from "zod";
+import { safeParseSubmit, submitErrorText } from "../submit-args";
 import { capped } from "../review/contract";
 import { describeScripts, languageName, strayScript } from "../report-language";
 import { kbConfigMisses, kbDocsForCode, kbExcerpt, type KbDoc } from "../kb/framework-kb";
@@ -144,9 +145,9 @@ export function submitLog(payload: unknown, sessionId: string): string {
       : null;
   };
 
-  const parsed = LogSubmitSchema.safeParse(payload);
+  const parsed = safeParseSubmit(LogSubmitSchema, payload);
   if (!parsed.success) {
-    const bounce = reject(`Invalid submission: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+    const bounce = reject(`Invalid submission: ${submitErrorText(parsed.error, payload)}`);
     if (bounce) return bounce;
     const last = (st.lastValid as LogSubmission | undefined) ?? emptySubmission(st.runId);
     return store(st, last, sessionId, { forced: ` — after ${MAX_FAILED_SUBMITS} invalid submissions${st.lastValid ? " (salvaged an earlier payload)" : " (nothing valid was ever submitted)"}` });

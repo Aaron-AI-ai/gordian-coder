@@ -6,6 +6,7 @@
  * dead end so far (upstream §1.2); past `judgeRounds` the run is terminal.
  */
 import { z } from "zod";
+import { safeParseSubmit, submitErrorText } from "../submit-args";
 import { capped } from "../review/contract";
 import { DEFAULT_JUDGE_THRESHOLD, MAX_INVALID_JUDGE_SUBMISSIONS } from "../review/pipeline/judge-store";
 import { loadLogConfig } from "./config";
@@ -86,7 +87,7 @@ export function submitLogJudge(payload: unknown, cwd: string): string {
   if (!sub) return `⚠️ Run ${runId} has no submission to judge.`;
   if (j.attempts.some((a) => a.round === sub.round)) return `ℹ️ Round ${sub.round} already recorded — nothing changed.`;
 
-  const parsed = LogJudgeSchema.safeParse(payload);
+  const parsed = safeParseSubmit(LogJudgeSchema, payload);
   if (!parsed.success) {
     j.invalid++;
     if (j.invalid >= MAX_INVALID_JUDGE_SUBMISSIONS) {
@@ -95,7 +96,7 @@ export function submitLogJudge(payload: unknown, cwd: string): string {
       return `⚠️ Judge skipped for run ${runId}: ${j.invalid} malformed f_log_judge payloads. Call f_log_finalize with runId ${runId}.`;
     }
     saveJudgments(runId, cwd, j);
-    return `Invalid judge submission (${j.invalid}/${MAX_INVALID_JUDGE_SUBMISSIONS}): ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}. Retry with the exact schema.`;
+    return `Invalid judge submission (${j.invalid}/${MAX_INVALID_JUDGE_SUBMISSIONS}): ${submitErrorText(parsed.error, payload)}. Retry with the exact schema.`;
   }
   const data = parsed.data;
   if (data.judgeToken !== j.pendingToken) {

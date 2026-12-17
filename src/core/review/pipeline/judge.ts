@@ -25,6 +25,7 @@ import { runDir, type PersistedFileReviewResult } from "./artifact";
 import { DEFAULT_JUDGE_THRESHOLD, JudgeIdentitySchema, JudgeSubmitSchema, MAX_INVALID_JUDGE_SUBMISSIONS, MAX_JUDGE_ROUNDS, artifactIdentity, attemptMatchesReview, currentPendingParts, judgmentPath, consistencyValidationError, indexValidationError, loadJudgment, loadReviewResult, persistJudgment, persistJudgmentSync, submissionHash, terminalMatchesReview, terminalMessage, type FileJudgment, type JudgeAttempt, type JudgeSubmitPayload, type JudgeTerminal } from "./judge-store";
 import { buildPartContext, buildPartPrompt, contextOverflowTerminal, isContextOverflow, judgePartPlanFor, overflowContext } from "./judge-prompt";
 import { FEEDBACK_MAX_CHARS, synthesiseParts } from "./judge-parts";
+import { safeParseSubmit, submitErrorText } from "../../submit-args";
 
 /** Effective rework cap for a run: `judgeRounds` snapshotted into the run
  * meta at plan time, else MAX_JUDGE_ROUNDS. Exported so every gate that
@@ -338,8 +339,8 @@ async function recordInvalidSubmission(
 export async function submitJudge(payload: unknown, cwd: string): Promise<string> {
   const identity = JudgeIdentitySchema.safeParse(payload);
   if (!identity.success) {
-    const parsed = JudgeSubmitSchema.safeParse(payload);
-    return `Invalid judge submission: ${parsed.success ? identity.error.message : parsed.error.message}`;
+    const parsed = safeParseSubmit(JudgeSubmitSchema, payload);
+    return `Invalid judge submission: ${submitErrorText(parsed.success ? identity.error : parsed.error, payload)}`;
   }
   const { runId, file } = identity.data;
   const key = resolve(judgmentPath(runId, file, cwd));
@@ -352,7 +353,7 @@ async function submitJudgeSerialized(
   runId: string,
   file: string
 ): Promise<string> {
-  const parsed = JudgeSubmitSchema.safeParse(payload);
+  const parsed = safeParseSubmit(JudgeSubmitSchema, payload);
 
   const meta = loadRun(runId, cwd);
   if (!meta) return `Unknown run: ${runId}. Call f_review_plan first (or check the runId).`;
@@ -429,7 +430,7 @@ async function submitJudgeSerialized(
       file,
       review,
       payload,
-      parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; "),
+      submitErrorText(parsed.error, payload),
       cwd,
       budget
     );

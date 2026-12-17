@@ -21,6 +21,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { safeParseSubmit, submitErrorText } from "../../submit-args";
 import { capped } from "../contract";
 import { loadRun, reviewSlug, runDir } from "./artifact";
 import { readFcqFile, type FcqFileViolation } from "../evidence/fcq";
@@ -384,8 +385,8 @@ function nextFixPartInstruction(runId: string, file: string, next: number): stri
  * anchor is appended.
  */
 export async function submitFix(payload: unknown, cwd: string): Promise<string> {
-  const parsed = FixSubmitSchema.safeParse(payload);
-  if (!parsed.success) return `Invalid fix submission: ${parsed.error.message}`;
+  const parsed = safeParseSubmit(FixSubmitSchema, payload);
+  if (!parsed.success) return `Invalid fix submission: ${submitErrorText(parsed.error, payload)}`;
   const { runId, file, fixes, part: declared } = parsed.data;
   const meta = loadRun(runId, cwd);
   if (!meta) return `Unknown run: ${runId}.`;
