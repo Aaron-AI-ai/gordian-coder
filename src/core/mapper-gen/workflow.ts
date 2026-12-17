@@ -14,7 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { MAPPER_SKILL_NAME, MCP_SERVER } from "../pb-online/names";
-import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
+import { MAX_WAIT_CALLS, MISSING_TOP_DIRS_MESSAGE, SessionStore, awaitingReply, missingTopDirs, noteReply, takeAbort, planStage } from "../plan-gate";
 import { type Stage, WRITES, snapshotFiles, targetsOf, toRelative } from "../pb-online/workflow";
 import { type MapperTarget, type QueryType, QUERY_TYPES, checkMapperFile, dtoBase, isSelect } from "./mapper-check";
 
@@ -291,6 +291,8 @@ function submitPlan(session: MapperSession, input: MapperStageInput): string {
   if (nameProblem) return `Rejected: ${nameProblem}.`;
 
   const files = cleanFiles(inputs.files).map((f) => normalizePath(session.cwd, f));
+  const missingDirs = missingTopDirs(session.cwd, files);
+  if (missingDirs.length > 0) return MISSING_TOP_DIRS_MESSAGE(session.cwd, missingDirs);
   const outside = files.filter((f) => !f.startsWith(`${module}/`));
   if (outside.length > 0) return `Rejected: files outside the module ${module}: ${outside.join(", ")}. Write only inside the module.`;
 

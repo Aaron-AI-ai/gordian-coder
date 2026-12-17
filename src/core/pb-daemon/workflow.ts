@@ -13,14 +13,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { DAEMON_SKILL_NAME, MCP_SERVER } from "../pb-online/names";
-import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
+import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage, MISSING_TOP_DIRS_MESSAGE, missingTopDirs } from "../plan-gate";
 import {
   EMPTY_IO_MESSAGE,
-  MISSING_TOP_DIRS_MESSAGE,
   type Stage,
   WRITES,
   isFailedResource,
-  missingTopDirs,
   normalizeUri,
   snapshotFiles,
   specIoGap,

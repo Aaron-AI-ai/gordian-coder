@@ -15,7 +15,7 @@ import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { checkSkeleton } from "./skeleton-check";
 import { MCP_SERVER, SKILL_NAME } from "./names";
-import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
+import { MAX_WAIT_CALLS, MISSING_TOP_DIRS_MESSAGE, SessionStore, awaitingReply, missingTopDirs, noteReply, takeAbort, planStage } from "../plan-gate";
 
 export { MCP_SERVER, SKILL_NAME };
 
@@ -231,19 +231,6 @@ export function toRelative(cwd: string, file: string): string {
   return path.relative(cwd, path.resolve(cwd, file)).split(path.sep).join("/");
 }
 
-/**
- * Top-level directories of project-relative paths that do not exist. A path written from the git root
- * (or any other base) starts with a directory the project does not have, so the plan is refused before
- * execute writes files under a folder that should not exist.
- */
-export function missingTopDirs(cwd: string, files: string[]): string[] {
-  const tops = new Set(files.filter((f) => f.includes("/")).map((f) => f.slice(0, f.indexOf("/"))));
-  return [...tops].filter((dir) => !fs.statSync(path.join(cwd, dir), { throwIfNoEntry: false })?.isDirectory());
-}
-
-export const MISSING_TOP_DIRS_MESSAGE = (cwd: string, dirs: string[]): string =>
-  `Rejected: ${dirs.join(", ")} is not a directory in the project root ${cwd}. Give every file relative to this project root, starting with its module directory (for example <module>/src/main/java/...), and submit the plan again.`;
-
 /** The files a write-capable call is about to touch. */
 export function targetsOf(tool: string, args: Record<string, unknown>): string[] {
   if (typeof args.filePath === "string") return [args.filePath];
@@ -401,7 +388,10 @@ function submitPlan(session: PbSession, input: StageInput): string {
   if (!session.fetched.has(specUri)) {
     return `Rejected: the spec was not fetched successfully. Read ${specUri} from ${MCP_SERVER} with read_mcp_resource first. If it returns an error or cannot be found, tell the user the error, ask them to confirm the Program ID and group or run \`gdc fico-check\`, and END YOUR TURN. Never plan without the spec.`;
   }
-  session.inputs = { ...inputs, files: cleanFiles(inputs.files) };
+  const files = cleanFiles(inputs.files);
+  const missingDirs = missingTopDirs(session.cwd, files);
+  if (missingDirs.length > 0) return MISSING_TOP_DIRS_MESSAGE(session.cwd, missingDirs);
+  session.inputs = { ...inputs, files };
   session.plan = input.note;
   session.planAt = Date.now();
   session.userRepliedAt = undefined;
