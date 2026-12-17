@@ -32,7 +32,7 @@ Each batch lists the statements to describe. Submit one `docs` item for every ke
 | `notes` | habits of this query worth copying (bind style, locking, paging, comments) |
 | `warnings` | points to be careful about |
 | `caution` | only when the query should not be copied, with the reason |
-| `patterns` | reusable writing patterns; for a new one give `description` and a short `example` |
+| `patterns` | 0 to 3 writing habits that several statements share; reuse an existing name first. Do not make one per table, DBMS function or single query (`now()` and `sysdate` are one pattern). For a new one give `description` and a short `example` |
 | `similar` | keys of similar statements you were shown |
 | `tables` | Korean name of a table, only when a comment or name shows it |
 

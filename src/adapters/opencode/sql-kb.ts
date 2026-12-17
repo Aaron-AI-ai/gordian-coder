@@ -48,7 +48,10 @@ export function createSqlKbModule(input: PluginInput): OpenCodeModule {
                 notes: z.array(z.string()).optional().describe("How the query is written, worth copying"),
                 warnings: z.array(z.string()).optional(),
                 caution: z.string().optional().describe("Why it should NOT be copied; omit for a good query"),
-                patterns: z.array(z.object({ name: z.string(), description: z.string().optional(), example: z.string().optional() })).optional(),
+                patterns: z
+                  .array(z.object({ name: z.string(), description: z.string().optional(), example: z.string().optional() }))
+                  .optional()
+                  .describe("Habits shared by several statements; reuse an existing name, never one per table or DBMS function"),
                 similar: z.array(z.string()).optional().describe("Keys of similar statements"),
                 tables: z.array(named).optional().describe("Korean name of each table, when the SQL shows it"),
               }),
