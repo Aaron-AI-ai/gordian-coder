@@ -33,7 +33,7 @@ export interface Usage {
   via: "mapper" | "queryId";
 }
 
-const SKIP = new Set(["build", "target", "out", "node_modules"]);
+const SKIP = new Set(["build", "bin", "target", "out", "node_modules"]);
 const LAYERS = ["online", "batch", "daemon", "bsm"];
 
 function walk(dir: string, ext: string, out: string[] = []): string[] {
@@ -50,6 +50,21 @@ const posix = (p: string): string => p.split(path.sep).join("/");
 
 const settingsFile = (dir: string): string | undefined =>
   ["settings.gradle", "settings.gradle.kts"].map((f) => path.join(dir, f)).find((f) => fs.existsSync(f));
+
+/**
+ * The project's own files under its root: `src/` and the modules settings.gradle includes.
+ * Copies kept elsewhere (samples, evaluation output) would otherwise count as sources.
+ * Without any include, the whole root.
+ */
+function ownFiles(root: string, ext: string): string[] {
+  const settings = settingsFile(root);
+  const text = settings ? fs.readFileSync(settings, "utf-8").replace(/\/\/[^\n]*/g, "") : "";
+  const modules = [...text.matchAll(/^\s*include\b[\s(]*((?:["'][^"']+["'][\s,]*)+)/gm)]
+    .flatMap((m) => [...m[1]!.matchAll(/["']([^"']+)["']/g)].map((q) => q[1]!.replace(/^:/, "").replace(/:/g, "/")));
+  if (modules.length === 0) return walk(root, ext);
+  const dirs = ["src", ...modules].map((d) => path.join(root, d)).filter((d) => fs.existsSync(d));
+  return [...new Set(dirs.flatMap((d) => walk(d, ext)))];
+}
 
 /** Nearest Gradle root above the target; else cwd when the target is inside it; else the target's folder. */
 function projectRoot(target: string, cwd: string): string {
@@ -84,7 +99,7 @@ export function scanTarget(target: string, cwd: string): Scan {
   if (!fs.existsSync(full)) throw new Error(`target does not exist: ${full}`);
   const root = projectRoot(full, cwd);
   const project = projectName(root);
-  const files = fs.statSync(full).isDirectory() ? walk(full, ".xml") : [full];
+  const files = !fs.statSync(full).isDirectory() ? [full] : full === root ? ownFiles(root, ".xml") : walk(full, ".xml");
   const sources: XmlSource[] = [];
   const broken: string[] = [];
   for (const file of files.sort()) {
@@ -126,7 +141,9 @@ function sees(java: string, fqn: string): boolean {
 
 export function findUsages(root: string, ids: Array<{ namespace: string; id: string }>): Map<string, Usage[]> {
   const found = new Map<string, Usage[]>();
-  for (const file of walk(root, ".java").sort()) {
+  const isTest = (file: string): number => Number(/(?:^|\/)src\/[^/]*test[^/]*\//i.test(posix(path.relative(root, file))));
+  // Main code first: it shows how the query is really used.
+  for (const file of ownFiles(root, ".java").sort((a, b) => isTest(a) - isTest(b) || a.localeCompare(b))) {
     const java = uncomment(fs.readFileSync(file, "utf-8"));
     const lines = java.split("\n");
     for (const { namespace, id } of ids) {

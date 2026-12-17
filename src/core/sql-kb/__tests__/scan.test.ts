@@ -49,6 +49,7 @@ describe("findUsages", () => {
   });
 
   test("queryId strings", () => {
+    write(root, "settings.gradle", "rootProject.name = 'shop'\ninclude 'shop-online', 'shop-batch'\n");
     write(root, "shop-batch/src/main/java/a/Step.java", `class Step {\n  Object reader() {\n    return b.queryId("${NS}.selectOrder");\n  }\n}\n`);
     expect(findUsages(root, ids).get(`${NS}.selectOrder`)).toContainEqual({ file: path.join(root, "shop-batch/src/main/java/a/Step.java"), method: "reader", line: 3, via: "queryId" });
   });
@@ -56,5 +57,27 @@ describe("findUsages", () => {
   test("a mapper of the same simple name from another package does not count", () => {
     write(root, "other/src/main/java/x/Other.java", "package x;\nimport x.mapper.OrderMapper;\nclass Other {\n  OrderMapper m;\n  void f() { m.deleteAll(); }\n}\n");
     expect(findUsages(root, ids).get(`${NS}.deleteAll`)).toBeUndefined();
+  });
+});
+
+describe("only the project's own sources", () => {
+  test("copies outside the Gradle modules and bin/ output are neither XML nor usages", () => {
+    write(root, "eval/run1/src/main/resources/mapper/A.xml", MAPPER());
+    write(root, "shop-online/bin/main/mapper/A.xml", MAPPER());
+    write(root, "eval/run1/src/main/java/a/b/mapper/CopyStep.java", `class CopyStep { void f() { q("${NS}.selectOrder"); } }\n`);
+    expect(scanTarget(".", root).sources).toHaveLength(2);
+    expect(findUsages(root, [{ namespace: NS, id: "selectOrder" }]).get(`${NS}.selectOrder`)).toHaveLength(2);
+  });
+
+  test("a folder the user names is read even outside the modules", () => {
+    write(root, "docs/ref/A.xml", MAPPER());
+    expect(scanTarget("docs/ref", root).sources).toHaveLength(1);
+  });
+
+  test("main code is listed before tests", () => {
+    write(root, "shop-online/src/aaTest/java/a/b/mapper/T.java", `class T { void t() { q("${NS}.selectOrder"); } }\n`);
+    write(root, "shop-online/src/test/java/a/b/mapper/U.java", `class U { void t() { q("${NS}.selectOrder"); } }\n`);
+    const files = findUsages(root, [{ namespace: NS, id: "selectOrder" }]).get(`${NS}.selectOrder`)!.map((u) => u.file);
+    expect(files.at(-1)).toContain("src/test/");
   });
 });

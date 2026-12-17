@@ -69,8 +69,9 @@
 예: `on-stk-ord/on-stk-ord-online/postgres/online/OrderOnlineMapper/insertOrder.md`
 
 - **제안:** 프로젝트 이름은 `settings.gradle`의 `rootProject.name`, 없으면 디렉터리 이름. `resources/mapper/` 밖의 XML은 `resources/` 아래 경로를 쓴다.
-- 대상은 `<mapper namespace=...>`가 있는 XML. `build`, `target`, `out`, `node_modules`와 `.`으로 시작하는 디렉터리는 제외(on-stk-ord의 `.worktree/`, `.opencode/`에 XML 사본이 있다).
+- 대상은 `<mapper namespace=...>`가 있는 XML. `build`, `bin`, `target`, `out`, `node_modules`와 `.`으로 시작하는 디렉터리는 제외(on-stk-ord의 `.worktree/`, `.opencode/`에 XML 사본이 있다).
 - 같은 파일 이름이 생기므로 SQL 문서끼리의 링크는 경로 위키링크(`[[경로|이름]]`)를 쓴다.
+- (구현 중 추가) `settings.gradle`에 `include`가 있으면 프로젝트 전체 스캔과 사용처 탐색은 루트 `src/`와 선언된 모듈만 본다. on-test-lab에서 평가 결과 복사본이 사용처 1,000여 건으로 잡혔다. 사용자가 폴더를 직접 지정하면 그대로 읽는다. 사용처는 main 코드를 테스트보다 먼저 적는다.
 - 기존 손 작성 문서는 건드리지 않는다. **제안:** `sql_hash`가 없는 문서에 같은 `mapper` + `statement_id`가 있으면 그 statement는 새로 만들지 않고 결과에 적는다.
 
 ### 5.3 SQL 문서
