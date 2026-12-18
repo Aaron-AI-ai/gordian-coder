@@ -12,7 +12,7 @@ import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, plan
 import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
 import { docState, existingCategories, sqlDocs, writeIndexes } from "./docs";
-import { type DocInput, type Run, pendingOf, refusedTask, saveDocs, startRun, statusAgain, workText } from "./units";
+import { type DocInput, type Run, pendingOf, refusedTask, endRun, saveDocs, startRun, statusAgain, workText } from "./units";
 import { DEFAULT_OUT_DIR, configuredDir } from "./workflow";
 
 export { MAX_WAIT_CALLS };
@@ -192,6 +192,7 @@ export function completeStage(sessionId: string, input: EnrichStageInput): strin
       fs.mkdirSync(dir, { recursive: true });
       const file = path.join(dir, "report.md");
       fs.writeFileSync(file, [`# ${COMMAND_NAME} 리포트`, "", `- wiki: ${session.run!.wiki}`, `- 대상 ${session.run!.keys.length}, 남음 ${pendingOf(session.run!).length}`, "", "## 요약", input.note, ""].join("\n"), "utf-8");
+      endRun(session.run!.wiki, "enrich");
       sessions.delete(sessionId);
       return `Report written: ${file}\nWorkflow closed. Tell the user the counts and the report path.`;
     }

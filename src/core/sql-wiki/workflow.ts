@@ -15,7 +15,7 @@ import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
 import { type Entry, markRemoved, planEntries, writeEntries, writeIndexes } from "./docs";
 import { type Scan, projectIds, scanTarget } from "./scan";
-import { type DocInput, type Run, UNIT_TOOL, pendingOf, refusedTask, saveDocs, startRun, statusAgain, workText } from "./units";
+import { type DocInput, type Run, UNIT_TOOL, endRun, pendingOf, refusedTask, saveDocs, startRun, statusAgain, workText } from "./units";
 
 export { SQL_WIKI_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS, UNIT_TOOL };
 
@@ -209,6 +209,7 @@ function submitPlan(session: SqlWikiSession, input: SqlWikiStageInput): string {
     `- XML ${scan.sources.length}개, statement ${planned.entries.length}개`,
     `- 신규 ${count(planned.entries, "new")}개, 변경 ${count(planned.entries, "changed")}개, 그대로 ${count(planned.entries, "same")}개, 손 작성 문서 있음 ${count(planned.entries, "documented")}개, 삭제 표시 ${planned.removed.length}개`,
     `- 전체 ${mine.length}, 설명 완료 ${mine.length - todo}, 남음 ${todo}`,
+    ...(planned.entries.some((e) => e.reenrich) ? [`- SQL이 바뀌어 강화 내용이 지워지는 문서 ${planned.entries.filter((e) => e.reenrich).length}개: 필요하면 /f-sql-wiki-enrich로 다시 강화한다.`] : []),
     ...(unsure ? [`- git 저장소가 아니라서, 위키의 \`${scan.project}\` 폴더가 이 프로젝트인지 알 수 없다. 사라진 SQL을 삭제 표시하려면 사용자에게 확인하고 inputs.same_project=true로 다시 제출한다.`] : []),
     ...(scan.broken.length ? [`- 읽지 못한 XML: ${scan.broken.join("; ")}`] : []),
   ].join("\n");
@@ -259,6 +260,7 @@ function writeReport(session: SqlWikiSession, summary: string): string {
     `- 상세 설명이 필요하면: /f-sql-wiki-enrich <wiki 안의 폴더나 문서>`,
     "",
     ...keys("손 작성 문서가 있어 건너뜀", session.entries.filter((e) => e.status === "documented").map((e) => e.key)),
+    ...keys("SQL이 바뀌어 강화가 지워짐 (다시 강화 필요)", session.entries.filter((e) => e.reenrich).map((e) => e.key)),
     ...keys("삭제 표시", session.removed),
     ...keys("읽지 못한 XML", session.scan!.broken),
     ...keys("사용처 없음", session.entries.filter((e) => e.usages.length === 0).map((e) => e.key)),
@@ -290,6 +292,7 @@ export function completeStage(sessionId: string, input: SqlWikiStageInput): stri
     case "report": {
       if (!input.note) return "Rejected: report needs a `note` with the summary.";
       const file = writeReport(session, input.note);
+      endRun(session.run!.wiki, "describe");
       sessions.delete(sessionId);
       return `Report written: ${file}\nWorkflow closed. Tell the user the output folder, the counts and the report path.`;
     }

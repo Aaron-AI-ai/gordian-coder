@@ -129,6 +129,15 @@ describe("describe and report", () => {
     expect(unitCall({ mode: "describe", wiki: out(), docs: keys().map(doc) })).toStartWith("Saved 4.");
     expect(completeStage(SID, { stage: "describe" })).toContain("Current stage: report");
   });
+
+  test("the unit tool is closed once the workflow reports", () => {
+    plan();
+    approve();
+    const all = keys();
+    completeStage(SID, { stage: "describe", docs: all.map(doc) });
+    completeStage(SID, { stage: "report", note: "done" });
+    expect(unitCall({ mode: "describe", wiki: out(), docs: [doc(all[0]!)] })).toStartWith("Rejected");
+  });
 });
 
 describe("enrich", () => {

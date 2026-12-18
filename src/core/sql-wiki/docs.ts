@@ -41,6 +41,8 @@ export interface Entry {
   status: "new" | "changed" | "same" | "documented";
   /** The one-line description matches the current SQL. */
   described: boolean;
+  /** The SQL changed, so the detail written for the old SQL is dropped. */
+  reenrich: boolean;
 }
 
 type Stored = Enrichment & { hash: string };
@@ -122,10 +124,13 @@ export function planEntries(scan: Scan, outDir: string, opts: { keepMissing?: bo
     const taken = new Set<string>();
     for (const statement of source.mapper.statements) {
       // databaseId variants share an id.
+      // The 2nd and later variant is named by its databaseId, so reordering the XML moves no memo. Case-insensitive: macOS and Windows share one file.
       const base = safeSegment(statement.id);
-      let name = base;
-      for (let n = 2; taken.has(name); n++) name = `${base}-${n}`;
-      taken.add(name);
+      const shared = source.mapper.statements.filter((o) => o.id.toLowerCase() === statement.id.toLowerCase()).length > 1;
+      let name = shared && statement.databaseId ? `${base}-${safeSegment(statement.databaseId)}` : base;
+      const free = (n: string): boolean => !taken.has(n.toLowerCase());
+      for (let n = 2; !free(name); n++) name = `${base}-${statement.databaseId ? safeSegment(statement.databaseId) + "-" : ""}${n}`;
+      taken.add(name.toLowerCase());
       const key = `${source.dir}/${name}`;
       const old = readDoc(docFile(outDir, key));
       const status: Entry["status"] =
@@ -133,9 +138,10 @@ export function planEntries(scan: Scan, outDir: string, opts: { keepMissing?: bo
           ? manual.has(`${source.mapper.namespace}#${statement.id}`) ? "documented" : "new"
           : value(front(old.raw), "sql_hash") === hashOf(statement) ? "same" : "changed";
       const described = value(front(old.raw ?? ""), "described_hash") === hashOf(statement);
-      entries.push({ key, statement, source, usages: usages.get(`${source.mapper.namespace}.${statement.id}`) ?? [], status, described });
+      const reenrich = status === "changed" && value(front(old.raw ?? ""), "enriched_hash") !== undefined;
+      entries.push({ key, statement, source, usages: usages.get(`${source.mapper.namespace}.${statement.id}`) ?? [], status, described, reenrich });
     }
-    present.set(sourcePath(scan, source), new Set([...taken].map((n) => `${source.dir}/${n}`)));
+    present.set(sourcePath(scan, source), new Set(entries.filter((e) => e.source === source).map((e) => e.key)));
   }
 
   const removed: string[] = [];
@@ -144,7 +150,8 @@ export function planEntries(scan: Scan, outDir: string, opts: { keepMissing?: bo
     const source = value(meta, "source");
     const id = value(meta, "project_id");
     if (!source || !value(meta, "sql_hash") || value(meta, "status") === "deprecated" || value(meta, "project") !== scan.project) continue;
-    if (id && scan.projectId && id !== scan.projectId) continue;
+    // A doc written without an id (non-git run) is not provably ours either.
+    if (scan.projectId && id !== scan.projectId) continue;
     const key = path.relative(outDir, file).split(path.sep).join("/").slice(0, -3);
     const keys = present.get(source);
     // Its XML was scanned without it, or is gone.
@@ -164,9 +171,11 @@ export function markRemoved(keys: string[], outDir: string): void {
 }
 
 const slug = (text: string): string => text.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
-const oneLine = (v: string): string => v.replace(/\s*\n\s*/g, " ").replace(/<!--/g, "<! --").trim();
+/** Model text: one line, no HTML comment, no wikilink (OKF links are standard markdown), no U+2028/9 (they split a line for regexes). */
+const plainText = (v: string): string => v.replace(/[\u2028\u2029]/g, " ").replace(/\[\[/g, "[ [").replace(/<!--/g, "<! --");
+const oneLine = (v: string): string => plainText(v).replace(/\s*\n\s*/g, " ").trim();
 const cell = (text: string): string => oneLine(text).replace(/\|/g, "\\|");
-const yaml = (v: string): string => JSON.stringify(v.replace(/\s*\n\s*/g, " "));
+const yaml = (v: string): string => JSON.stringify(plainText(v).replace(/\s*\n\s*/g, " "));
 const posix = (p: string): string => p.split(path.sep).join("/");
 
 /** A relative markdown link target from one file to another. */
@@ -203,7 +212,7 @@ function enrichBlock(d: Enrichment, outDir: string, key: string): string[] {
   ];
 }
 
-const storedLine = (d: Stored): string => `<!-- gdc:desc ${JSON.stringify(d).replace(/>/g, "\\u003e")} -->`;
+const storedLine = (d: Stored): string => `<!-- gdc:desc ${JSON.stringify(d).replace(/>/g, "\\u003e").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029").replace(/\[\[/g, "[\\u005b")} -->`;
 
 function usageLine(u: Usage, scan: Scan, outDir: string, key: string): string {
   const rel = posix(path.relative(scan.root, u.file));
@@ -383,7 +392,8 @@ export function enrichDoc(outDir: string, key: string, detail: Enrichment): void
   doc = doc.replace(/^tags:\n(?:  - .*\n)*/m, () => `tags:\n${tagsOf(value(meta, "query_type") ?? "", detail).map((t) => `  - ${yaml(t)}`).join("\n")}\n`);
   const block = enrichBlock(detail, outDir, key).join("\n");
   const from = doc.indexOf(START);
-  doc = from >= 0 ? doc.slice(0, from) + block + doc.slice(doc.indexOf(END, from) + END.length) : doc.replace(/^## SQL$/m, () => `${block}\n\n## SQL`);
+  const to = from >= 0 ? doc.indexOf(END, from) : -1;
+  doc = to >= 0 ? doc.slice(0, from) + block + doc.slice(to + END.length) : doc.replace(/^## SQL$/m, () => `${block}\n\n## SQL`);
   doc = `${doc.replace(new RegExp(`\\n?${DESC.source}`), "").trimEnd()}\n\n${storedLine(stored)}\n`;
   writeAtomic(file, doc);
 }

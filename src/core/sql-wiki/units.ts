@@ -40,6 +40,10 @@ export function startRun(run: Run): void {
   runs.set(runId(run.wiki, run.mode), run);
 }
 
+export function endRun(wiki: string, mode: Mode): void {
+  runs.delete(runId(wiki, mode));
+}
+
 export function pendingOf(run: Run): string[] {
   return run.keys.filter((key) => {
     const state = docState(run.wiki, key);

@@ -124,3 +124,59 @@ describe("state in the files", () => {
     expect(sqlDocs(out, `${PG}`).sort()).toEqual([`${PG}/deleteAll`, `${PG}/selectOrder`]);
   });
 });
+
+describe("review findings", () => {
+  const xml = (body: string) => write(root, "shop-online/src/main/resources/mapper/Plain.xml", `<mapper namespace="z.Plain">${body}</mapper>`);
+  const P = "shop/shop-online/Plain";
+
+  test("ids that differ only in case get two files", () => {
+    xml('<select id="getX">SELECT 1 FROM t</select><select id="GetX">SELECT 2 FROM t</select>');
+    run();
+    expect(sqlDocs(out, P).length).toBe(2);
+    expect(run().entries.every((e) => e.status === "same")).toBe(true);
+  });
+
+  test("a databaseId variant keeps its name when the XML order changes", () => {
+    xml('<select id="q" databaseId="oracle">SELECT 1 FROM t</select><select id="q" databaseId="postgresql">SELECT 2 FROM t</select>');
+    run();
+    const ora = sqlDocs(out, P).find((k) => read(k).includes('dbms: "oracle"'))!;
+    fs.writeFileSync(path.join(out, `${ora}.md`), read(ora).replace("## 메모\n", "## 메모\n\nORACLE MEMO\n"));
+    xml('<select id="q" databaseId="postgresql">SELECT 2 FROM t</select><select id="q" databaseId="oracle">SELECT 1 FROM t</select>');
+    run();
+    expect(read(ora)).toContain("ORACLE MEMO");
+    expect(read(ora)).toContain('dbms: "oracle"');
+  });
+
+  test("a doc without project_id is not deprecated by a git project run", () => {
+    run();
+    for (const f of files(out).filter((f) => f.startsWith("shop/") && f.endsWith(".md") && !f.endsWith("index.md"))) fs.writeFileSync(path.join(out, f), fs.readFileSync(path.join(out, f), "utf-8").replace(/^project_id: .*$/m, 'project_id: ""'));
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x"], { cwd: root });
+    write(root, XML_PG, MAPPER().replace(/<delete[^]*?<\/delete>/, ""));
+    run();
+    expect(docState(out, `${PG}/deleteAll`)!.deprecated).toBe(false);
+  });
+
+  test("a changed SQL reports the dropped detail, and a missing end marker does not duplicate the doc", () => {
+    run();
+    describeDoc(out, `${PG}/selectOrder`, "x");
+    enrichDoc(out, `${PG}/selectOrder`, ENRICH);
+    write(root, XML_PG, MAPPER("SELECT ord_no FROM od_tbt_ord WHERE ord_no = #{ordNo}"));
+    expect(planEntries(scanTarget(".", root, out), out).entries.filter((e) => e.reenrich).map((e) => e.key)).toEqual([`${PG}/selectOrder`]);
+    run();
+    const file = path.join(out, `${PG}/selectOrder.md`);
+    fs.writeFileSync(file, read(`${PG}/selectOrder`).replace("<!-- /gdc:enrich -->", ""));
+    enrichDoc(out, `${PG}/selectOrder`, ENRICH);
+    expect(read(`${PG}/selectOrder`).match(/^type: SQL$/gm)?.length).toBe(1);
+  });
+
+  test("U+2028 and wikilinks in model text stay harmless", () => {
+    run();
+    describeDoc(out, `${PG}/selectOrder`, "abc\u2028def [[x]]");
+    enrichDoc(out, `${PG}/selectOrder`, { ...ENRICH, purpose: "a\u2028b", search_when: "[[wiki]]" });
+    run();
+    expect(read(`${PG}/selectOrder`)).not.toContain("[[");
+    expect(docState(out, `${PG}/selectOrder`)).toMatchObject({ described: true, enriched: true });
+    expect(read(`${PG}/index`)).toContain("abc def");
+  });
+});
