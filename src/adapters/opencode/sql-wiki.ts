@@ -36,6 +36,9 @@ const note = z.string().optional().describe("plan: the request in one line. repo
 const approved = z.boolean().optional().describe("plan only: true once the user has approved");
 const self = z.boolean().optional().describe("describe only: do the units in this session (no task tool)");
 
+export const WORKER_PERMISSION: Record<string, "allow" | "deny"> = { "*": "deny", [UNIT_TOOL]: "allow" };
+const WORKER_TOOLS_OFF = Object.fromEntries(["write", "edit", "patch", "apply_patch", "multiedit", "bash", "task", "read", "grep", "glob", "list", "webfetch", "skill"].map((name) => [name, false]));
+
 const WORKER_PROMPT = `You write descriptions for a SQL wiki. The prompt gives you a mode, a wiki folder and keys.
 1. Call ${UNIT_TOOL} with that mode, wiki and keys: it returns the statements.
 2. Call ${UNIT_TOOL} again with mode, wiki and docs, one item per key.
@@ -51,8 +54,9 @@ export function createSqlWikiModule(input: PluginInput): OpenCodeModule {
       mode: "subagent",
       description: "Writes the descriptions of one unit of the SQL wiki (used by /f-sql-wiki and /f-sql-wiki-enrich).",
       prompt: WORKER_PROMPT,
-      // The unit tool hands it everything; it needs no file, shell or web access.
-      tools: { write: false, edit: false, patch: false, apply_patch: false, multiedit: false, bash: false, task: false, read: false, grep: false, glob: false, list: false, webfetch: false, skill: false },
+      // The unit tool hands it everything. A worker that could see the other modules' tools ran a code review instead.
+      permission: WORKER_PERMISSION,
+      tools: { ...WORKER_TOOLS_OFF, [UNIT_TOOL]: true },
     };
   };
 
