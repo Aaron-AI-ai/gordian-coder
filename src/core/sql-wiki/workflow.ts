@@ -1,10 +1,10 @@
 /**
  * /f-sql-wiki harness: MyBatis mapper XML → SQL knowledge documents.
  *
- * The plugin reads the XML and Java and writes every file; the model only describes the
- * statements it is handed. Rerunning continues where the documents left off.
+ * The plugin reads the XML and Java and writes every file; the model only writes one line per
+ * statement. Rerunning continues where the documents left off.
  *
- *   plan (approval) → describe (batches) → report (closes the session)
+ *   plan (approval) → describe (main session or subagents) → report (closes the session)
  */
 
 import * as fs from "node:fs";
@@ -13,18 +13,16 @@ import { SQL_WIKI_SKILL_NAME } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
 import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
-import { type Description, type Entry, RESULT_SHAPES, applyDescription, existingCategories, markRemoved, planEntries, writeEntries } from "./docs";
-import { type Scan, scanTarget } from "./scan";
+import { type Entry, markRemoved, planEntries, writeEntries, writeIndexes } from "./docs";
+import { type Scan, projectIds, scanTarget } from "./scan";
+import { type DocInput, type Run, UNIT_TOOL, pendingOf, saveDocs, startRun, workText } from "./units";
 
-export { SQL_WIKI_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS };
+export { SQL_WIKI_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS, UNIT_TOOL };
 
 export const COMMAND_NAME = "f-sql-wiki";
 export const STAGE_TOOL = "f_sql_wiki_stage";
 export const REPORT_DIR = ".fico/report/f-sql-wiki";
 export const DEFAULT_OUT_DIR = ".fico/kb/sqls";
-export const MAX_PER_RUN = 100;
-const BATCH_SIZE = 10;
-const BATCH_CHARS = 20_000;
 // ponytail: in-memory like the other workflows, so a server restart drops the session.
 const MAX_SESSIONS = 50;
 const TAG = `[${COMMAND_NAME}]`;
@@ -46,16 +44,16 @@ export const STAGES: Record<SqlWikiStageId, Stage> = {
     finish: "`note` + `inputs` = { target?, out_dir? }, then `user_approved` = true after the user's reply",
   },
   describe: {
-    goal: "Describe each statement of the current batch. The plugin already wrote the SQL, tables and usages.",
+    goal: "One line per statement. The plugin already wrote the SQL, tables and usages.",
     steps: [
-      "For every key of the batch write the description fields of the skill, from the SQL, its comments and its usages. Open a usage file with read when the purpose is not clear.",
-      "Reuse an existing category and pattern when one fits.",
-      `Call ${STAGE_TOOL} with stage "describe" and one \`docs\` item per key. The result is the next batch. Call it without \`docs\` to see the current batch again.`,
+      "Do what the last result says: describe the listed statements yourself, or start the subagents it names.",
+      "For each key write `description`: one Korean sentence on what the query does, from the SQL, its comments and its callers.",
+      `Call ${STAGE_TOOL} with stage "describe" and \`docs\` = [{key, description}]. Without \`docs\` it reports what is left.`,
     ],
-    tools: ["read", "grep"],
+    tools: ["read", "grep", "task"],
     mcp: [],
-    blocked: [...WRITES, "bash"],
-    finish: "`docs` = every key of the batch",
+    blocked: [...WRITES.filter((tool) => tool !== "task"), "bash"],
+    finish: "`docs` = the statements you described, or nothing after the subagents returned",
   },
   report: {
     goal: "Record what was done and close the workflow.",
@@ -70,9 +68,11 @@ export const STAGES: Record<SqlWikiStageId, Stage> = {
 export interface SqlWikiPlanInputs {
   target: string;
   out_dir: string;
+  /** The user confirmed that the folder of the same name in the wiki is this project. */
+  same_project?: boolean;
 }
 
-export type SqlWikiDocInput = Description & { key: string };
+export type SqlWikiDocInput = DocInput;
 
 export interface SqlWikiSession {
   stage: SqlWikiStageId;
@@ -86,12 +86,7 @@ export interface SqlWikiSession {
   outDir: string;
   entries: Entry[];
   removed: string[];
-  /** Keys still to describe in this run; the first ones are the current batch. */
-  pending: string[];
-  batch: string[];
-  described: number;
-  /** Statements left for the next run. */
-  over: number;
+  run?: Run;
 }
 
 export interface SqlWikiStageInput {
@@ -100,12 +95,14 @@ export interface SqlWikiStageInput {
   inputs?: Partial<SqlWikiPlanInputs>;
   user_approved?: boolean;
   docs?: SqlWikiDocInput[];
+  /** describe: do the units in this session, one by one (no task tool). */
+  self?: boolean;
 }
 
 const sessions = new SessionStore<SqlWikiSession>(MAX_SESSIONS);
 
 export function startSession(sessionId: string, _request: string, cwd: string): SqlWikiSession {
-  return sessions.start(sessionId, { stage: "plan", cwd, awaitingCalls: 0, outDir: "", entries: [], removed: [], pending: [], batch: [], described: 0, over: 0 });
+  return sessions.start(sessionId, { stage: "plan", cwd, awaitingCalls: 0, outDir: "", entries: [], removed: [] });
 }
 
 export const getSession = (sessionId: string): SqlWikiSession | undefined => sessions.get(sessionId);
@@ -148,7 +145,7 @@ export function gateTool(sessionId: string, tool: string, _args: Record<string, 
   return null;
 }
 
-function configuredDir(cwd: string): string | undefined {
+export function configuredDir(cwd: string): string | undefined {
   try {
     const dir = JSON.parse(fs.readFileSync(path.join(cwd, ".fico/config/fico_ai.json"), "utf-8"))?.sqlWiki?.dir;
     return typeof dir === "string" && dir.trim() ? dir.trim() : undefined;
@@ -175,15 +172,20 @@ const count = (entries: Entry[], status: Entry["status"]): number => entries.fil
 function submitPlan(session: SqlWikiSession, input: SqlWikiStageInput): string {
   const target = input.inputs?.target?.trim() || ".";
   const given = input.inputs?.out_dir?.trim() || "";
+  const same = input.inputs?.same_project === true;
   const outDir = path.resolve(session.cwd, given || configuredDir(session.cwd) || DEFAULT_OUT_DIR);
   const bad = unwritable(outDir);
   if (bad) return `Rejected: the output folder cannot be used: ${bad}. Ask the user for another one and END YOUR TURN.`;
 
   let scan: Scan;
   let planned: ReturnType<typeof planEntries>;
+  // Outside git a folder of the same name may be another project: nothing is marked until the user says so.
+  let unsure = false;
   try {
-    scan = scanTarget(target, session.cwd);
-    planned = planEntries(scan, outDir);
+    scan = scanTarget(target, session.cwd, outDir);
+    // The project's own wiki folder can only hold this project; a shared one may not.
+    unsure = !same && !scan.projectId && fs.existsSync(path.join(outDir, scan.project)) && (path.relative(scan.root, outDir).startsWith("..") || projectIds(outDir, scan.project).size > 0);
+    planned = planEntries(scan, outDir, { keepMissing: unsure });
   } catch (error) {
     return `Rejected: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -191,106 +193,55 @@ function submitPlan(session: SqlWikiSession, input: SqlWikiStageInput): string {
     return `Rejected: no mapper statement found under ${path.resolve(session.cwd, target)}${scan.broken.length ? ` (unreadable: ${scan.broken.join("; ")})` : ""}. Ask the user for the target and END YOUR TURN.`;
   }
 
-  Object.assign(session, { inputs: { target, out_dir: given }, scan, outDir, entries: planned.entries, removed: planned.removed });
+  Object.assign(session, { inputs: { target, out_dir: given, same_project: same }, scan, outDir, entries: planned.entries, removed: planned.removed });
   session.plan = input.note;
   session.planAt = Date.now();
   session.userRepliedAt = undefined;
   session.awaitingCalls = 0;
 
-  const todo = count(planned.entries, "new") + count(planned.entries, "changed");
+  const mine = planned.entries.filter((e) => e.status !== "documented");
+  const todo = mine.filter((e) => !e.described).length;
   return [
     "Plan recorded. Show the user these counts and END YOUR TURN; do not continue until they reply.",
     `- 대상: ${path.resolve(session.cwd, target)}`,
-    `- 출력: ${outDir}`,
+    `- 출력: ${outDir} (프로젝트 폴더 \`${scan.project}\`)`,
     `- XML ${scan.sources.length}개, statement ${planned.entries.length}개`,
-    `- 신규 ${count(planned.entries, "new")}개, 변경·미설명 ${count(planned.entries, "changed")}개, 그대로 ${count(planned.entries, "same")}개, 손 작성 문서 있음 ${count(planned.entries, "documented")}개, 삭제 표시 ${planned.removed.length}개`,
-    `- 설명할 것 ${todo}개${todo > MAX_PER_RUN ? `, 이번에 ${MAX_PER_RUN}개 (나머지는 다시 실행)` : ""}`,
+    `- 신규 ${count(planned.entries, "new")}개, 변경 ${count(planned.entries, "changed")}개, 그대로 ${count(planned.entries, "same")}개, 손 작성 문서 있음 ${count(planned.entries, "documented")}개, 삭제 표시 ${planned.removed.length}개`,
+    `- 전체 ${mine.length}, 설명 완료 ${mine.length - todo}, 남음 ${todo}`,
+    ...(unsure ? [`- git 저장소가 아니라서, 위키의 \`${scan.project}\` 폴더가 이 프로젝트인지 알 수 없다. 사라진 SQL을 삭제 표시하려면 사용자에게 확인하고 inputs.same_project=true로 다시 제출한다.`] : []),
     ...(scan.broken.length ? [`- 읽지 못한 XML: ${scan.broken.join("; ")}`] : []),
   ].join("\n");
 }
 
-/** The next keys, by count and by SQL size. */
-function nextBatch(session: SqlWikiSession): string[] {
-  const batch: string[] = [];
-  let chars = 0;
-  for (const key of session.pending) {
-    const statement = session.entries.find((e) => e.key === key)!.statement;
-    chars += statement.sql.length + statement.fragments.reduce((n, f) => n + f.sql.length, 0);
-    if (batch.length > 0 && (batch.length >= BATCH_SIZE || chars > BATCH_CHARS)) break;
-    batch.push(key);
-  }
-  return batch;
-}
-
-function renderBatch(session: SqlWikiSession): string {
-  const categories = existingCategories(session.outDir).map((c) => `${c.domain}/${c.category} (${c.category_name})`);
-  const patterns = path.join(session.outDir, "_patterns");
-  const names = fs.existsSync(patterns) ? fs.readdirSync(patterns).map((f) => f.replace(/\.md$/, "")) : [];
-  const items = session.batch.map((key) => {
-    const e = session.entries.find((entry) => entry.key === key)!;
-    const usages = e.usages.map((u) => `${path.basename(u.file, ".java")}.${u.method} (${path.relative(session.scan!.root, u.file)}:${u.line})`);
-    return [
-      `### ${key}`,
-      `kind: ${e.statement.kind}; parameter: ${e.statement.parameterType ?? "-"}; result: ${e.statement.resultType ?? "-"}`,
-      `usages: ${usages.join(", ") || "none"}`,
-      "```",
-      e.statement.sql,
-      ...e.statement.fragments.map((f) => `-- include ${f.id}\n${f.sql}`),
-      "```",
-    ].join("\n");
-  });
-  return [
-    `Batch of ${session.batch.length} (${session.described} described, ${session.pending.length} to go).`,
-    `Existing categories: ${categories.join(", ") || "none yet"}`,
-    `Existing patterns: ${names.join(", ") || "none yet"}`,
-    "",
-    ...items,
-  ].join("\n");
-}
-
-/** Moves to the next batch, or to the report when nothing is left. */
-function step(session: SqlWikiSession, lead: string): string {
-  session.batch = nextBatch(session);
-  session.stage = session.batch.length > 0 ? "describe" : "report";
-  const guide = renderStageGuide(session.stage);
-  return session.batch.length > 0 ? `${lead}\n\n${guide}\n\n${renderBatch(session)}` : `${lead}\n\n${guide}`;
+/** Stays in describe while something is left, else moves to the report. */
+function step(session: SqlWikiSession, lead: string, self = false): string {
+  const left = pendingOf(session.run!);
+  session.stage = left.length > 0 ? "describe" : "report";
+  if (left.length > 0) return `${lead}\n\n${renderStageGuide(session.stage)}\n\n${workText(session.run!, STAGE_TOOL, self)}`;
+  writeIndexes(session.outDir);
+  return `${lead}\n\n${renderStageGuide(session.stage)}`;
 }
 
 function approve(session: SqlWikiSession): string {
   writeEntries(session.scan!, session.entries, session.outDir);
   markRemoved(session.removed, session.outDir);
-  const todo = session.entries.filter((e) => e.status === "new" || e.status === "changed").map((e) => e.key);
-  session.pending = todo.slice(0, MAX_PER_RUN);
-  session.over = todo.length - session.pending.length;
+  writeIndexes(session.outDir);
+  session.run = {
+    wiki: session.outDir,
+    mode: "describe",
+    keys: session.entries.filter((e) => e.status !== "documented").map((e) => e.key),
+    progress: path.join(session.cwd, REPORT_DIR, "progress.md"),
+  };
+  startRun(session.run);
   return step(session, `Plan approved. Documents written to ${session.outDir}.`);
 }
 
-const REQUIRED = ["description", "domain", "category", "category_name", "purpose", "search_when"] as const;
-
 function completeDescribe(session: SqlWikiSession, input: SqlWikiStageInput): string {
-  if (!input.docs?.length) return renderBatch(session);
-  const problems: string[] = [];
-  const given = new Map(input.docs.map((d) => [d.key, d]));
-  for (const key of given.keys()) if (!session.batch.includes(key)) problems.push(`- ${key}: not in this batch`);
-  for (const key of session.batch) {
-    const d = given.get(key);
-    if (!d) {
-      problems.push(`- ${key}: missing`);
-      continue;
-    }
-    const empty: string[] = REQUIRED.filter((f) => typeof d[f] !== "string" || !d[f].trim());
-    if (!RESULT_SHAPES.includes(d.result_shape)) empty.push(`result_shape (${RESULT_SHAPES.join("|")})`);
-    if (empty.length) problems.push(`- ${key}: ${empty.join(", ")}`);
-  }
-  if (problems.length) return `Rejected: fix these and send the whole batch again.\n${problems.join("\n")}`;
-
-  for (const key of session.batch) {
-    const { key: _, ...description } = given.get(key)!;
-    applyDescription(session.entries.find((e) => e.key === key)!, description, session.scan!, session.entries, session.outDir);
-  }
-  session.described += session.batch.length;
-  session.pending = session.pending.slice(session.batch.length);
-  return step(session, "Descriptions written.");
+  if (!input.docs?.length) return step(session, "Status.", input.self);
+  const { saved, problems } = saveDocs(session.run!, input.docs);
+  // `Rejected` only when nothing was taken, so partial progress does not count as a loop.
+  if (!saved) return `Rejected: fix these and send them again.\n${problems.join("\n")}`;
+  return step(session, [`Saved ${saved}.`, ...(problems.length ? ["Not saved:", ...problems] : [])].join("\n"), input.self);
 }
 
 function writeReport(session: SqlWikiSession, summary: string): string {
@@ -303,8 +254,8 @@ function writeReport(session: SqlWikiSession, summary: string): string {
     "",
     `- 출력: ${session.outDir}`,
     `- XML: ${session.scan!.sources.length}개, statement: ${session.entries.length}개`,
-    `- 설명 작성: ${session.described}개`,
-    `- 남은 설명: ${session.over}개${session.over ? " (다시 실행하면 이어서 작성)" : ""}`,
+    `- 설명: 전체 ${session.run!.keys.length}, 남음 ${pendingOf(session.run!).length}`,
+    `- 상세 설명이 필요하면: /f-sql-wiki-enrich <wiki 안의 폴더나 문서>`,
     "",
     ...keys("손 작성 문서가 있어 건너뜀", session.entries.filter((e) => e.status === "documented").map((e) => e.key)),
     ...keys("삭제 표시", session.removed),
@@ -327,7 +278,9 @@ export function completeStage(sessionId: string, input: SqlWikiStageInput): stri
     case "plan":
       return planStage(session, input, {
         sameInputs: (given) =>
-          (given.target?.trim() || ".") === session.inputs?.target && (given.out_dir?.trim() || "") === session.inputs?.out_dir,
+          (given.target?.trim() || ".") === session.inputs?.target &&
+          (given.out_dir?.trim() || "") === session.inputs?.out_dir &&
+          (given.same_project === true) === session.inputs?.same_project,
         submit: (call) => submitPlan(session, call),
         approve: () => approve(session),
       });
@@ -342,12 +295,12 @@ export function completeStage(sessionId: string, input: SqlWikiStageInput): stri
   }
 }
 
-export const COMMAND_DESCRIPTION = "MyBatis XML → SQL 지식 문서 생성 (계획 → 설명 → 리포트) [대상] [출력 경로]";
+export const COMMAND_DESCRIPTION = "MyBatis XML → SQL 지식 문서 수집 (문서 생성 + 한 줄 설명) [대상] [출력 경로]";
 
 export const STAGE_TOOL_DESCRIPTION =
   "Finish the current stage of the /f-sql-wiki workflow (plan, describe, report) and get the next stage's guide. Only callable meaningfully while that workflow is active.";
 
-export const COMMAND_TEMPLATE = `Build the SQL knowledge documents from MyBatis mapper XML by following the stages below. The plugin enforces them and writes every file itself: never write a file.
+export const COMMAND_TEMPLATE = `Build the SQL knowledge documents from MyBatis mapper XML by following the stages below. The plugin enforces them and writes every file itself: never write a file. Write only one line per statement; detail is added later by /f-sql-wiki-enrich.
 
 ${renderStageGuide("plan")}
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type Description, applyDescription, markRemoved, planEntries, writeEntries } from "../docs";
+import { type Enrichment, enrichDoc, markRemoved, planEntries, writeEntries } from "../docs";
 import { cautionsOf, tablesOf } from "../facts";
 import { findUsages, scanTarget } from "../scan";
 import { MAPPER, NS, XML_ORA, XML_PG, project, write } from "./fixtures";
@@ -16,7 +16,7 @@ beforeEach(() => {
 const xml = (body: string, ns = NS) => `<mapper namespace="${ns}">${body}</mapper>`;
 const PG = "shop/shop-online/postgres/online/OrderMapper";
 const read = (key: string) => fs.readFileSync(path.join(out, `${key}.md`), "utf-8");
-const DESC: Description = { description: "d", domain: "od", category: "ord", category_name: "주문", result_shape: "single", purpose: "p", search_when: "w" };
+const DESC: Enrichment = { domain: "od", category: "ord", category_name: "주문", result_shape: "single", purpose: "p", search_when: "w" };
 function run(target = ".") {
   const scan = scanTarget(target, root);
   const plan = planEntries(scan, out);
@@ -110,7 +110,7 @@ describe("reruns", () => {
     fs.rmSync(path.join(root, XML_ORA));
     expect(run().removed).toHaveLength(3);
     for (const key of [`${PG}/deleteAll`, `${PG.replace("postgres", "oracle")}/selectOrder`]) {
-      expect(read(key)).toContain("status: removed");
+      expect(read(key)).toContain("status: deprecated");
       expect(read(key)).toContain('reference: "caution"');
     }
     expect(run().removed).toEqual([]);
@@ -126,11 +126,11 @@ describe("reruns", () => {
   });
 
   test("similar links survive a rerun of one XML", () => {
-    const { scan, entries } = run();
+    const { entries } = run();
     const mine = entries.find((e) => e.key === `${PG}/selectOrder`)!;
     const other = `${PG.replace("postgres", "oracle")}/selectOrder`;
-    applyDescription(mine, { ...DESC, similar: [other] }, scan, entries, out);
+    enrichDoc(out, mine.key, { ...DESC, similar: [other] });
     run(XML_PG);
-    expect(read(`${PG}/selectOrder`)).toContain(`[[${other}|selectOrder]]`);
+    expect(read(`${PG}/selectOrder`)).toContain("[selectOrder](../../../oracle/online/OrderMapper/selectOrder.md)");
   });
 });

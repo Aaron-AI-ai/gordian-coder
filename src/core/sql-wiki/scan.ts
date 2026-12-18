@@ -2,6 +2,7 @@
  * Finds a project's mapper XMLs and the Java code that runs their statements.
  */
 
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { type MapperXml, includesOf, parseMapperXml } from "./mapper-xml";
@@ -21,6 +22,12 @@ export interface XmlSource {
 export interface Scan {
   /** The project root: usages are searched here and `source` paths are relative to it. */
   root: string;
+  /** Folder name of this project in the wiki. */
+  project: string;
+  /** First commit of the repository; empty outside git. */
+  projectId: string;
+  /** Database of statements that do not show one themselves. */
+  dbms: string;
   sources: XmlSource[];
   broken: string[];
 }
@@ -120,11 +127,52 @@ function resolveIncludes(sources: XmlSource[]): void {
   }
 }
 
-export function scanTarget(target: string, cwd: string): Scan {
+const readIf = (file: string): string => (fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : "");
+
+function firstCommit(root: string): string {
+  try {
+    return execFileSync("git", ["-C", root, "rev-list", "--max-parents=0", "HEAD"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim().split("\n").sort()[0]!.slice(0, 12);
+  } catch {
+    return "";
+  }
+}
+
+/** `project_id`s of the documents under `<outDir>/<name>`. */
+export function projectIds(outDir: string, name: string): Set<string> {
+  const dir = path.join(outDir, name);
+  if (!fs.existsSync(dir)) return new Set();
+  return new Set(walk(dir, ".md").flatMap((f) => /^project_id:[ \t]*"?([0-9a-f]+)"?[ \t]*$/m.exec(fs.readFileSync(f, "utf-8"))?.[1] ?? []));
+}
+
+/** `name`, or `name-2`… when the wiki already holds another repository under it. */
+function folderFor(outDir: string, name: string, id: string): string {
+  for (let n = 1; ; n++) {
+    const candidate = n === 1 ? name : `${name}-${n}`;
+    const ids = projectIds(outDir, candidate);
+    if (!id || ids.size === 0 || ids.has(id)) return candidate;
+  }
+}
+
+/** Set by hand, or the only kind of JDBC URL in the settings; nothing but the kind is kept. */
+function defaultDbms(root: string): string {
+  try {
+    const set = JSON.parse(readIf(path.join(root, ".fico/config/fico_ai.json")))?.sqlWiki?.dbms;
+    if (["oracle", "postgresql", "common"].includes(set)) return set;
+  } catch {
+    // no settings file, or not JSON
+  }
+  const text = [".yml", ".yaml", ".properties"].flatMap((ext) => ownFiles(root, ext)).map(readIf).join("\n");
+  const kinds = [...new Set([...text.matchAll(/jdbc:(?:log4jdbc:)?(oracle|postgresql):/g)].map((m) => m[1]!))];
+  return kinds.length === 1 ? kinds[0]! : "unknown";
+}
+
+export function scanTarget(target: string, cwd: string, outDir?: string): Scan {
   const full = path.resolve(cwd, target);
   if (!fs.existsSync(full)) throw new Error(`target does not exist: ${full}`);
   const root = projectRoot(full, cwd);
-  const project = projectName(root);
+  const projectId = firstCommit(root);
+  const name = projectName(root);
+  const project = outDir ? folderFor(outDir, name, projectId) : name;
   const files = !fs.statSync(full).isDirectory() ? [full] : full === root ? ownFiles(root, ".xml").filter((f) => !isTest(root, f)) : walk(full, ".xml");
   const sources: XmlSource[] = [];
   const broken: string[] = [];
@@ -145,7 +193,7 @@ export function scanTarget(target: string, cwd: string): Scan {
     source.dir = dir;
   }
   resolveIncludes(sources);
-  return { root, sources, broken };
+  return { root, project, projectId, dbms: defaultDbms(root), sources, broken };
 }
 
 /** Comments become spaces; newlines and string literals stay, so line numbers and queryIds survive. */

@@ -1,21 +1,22 @@
 /**
  * The knowledge documents. Every SQL doc is rendered whole from the facts (XML, Java) and the
  * stored description; only `## 메모` and frontmatter `review: caution` are read back from the old
- * file. The description rides along as JSON in a trailing comment, so no YAML or section parser.
+ * file. The files are the state: `sql_hash` is the SQL now, `described_hash` the SQL the one-line
+ * description was written for, `enriched_hash` the same for the detail block, which rides along
+ * as JSON in a trailing comment so it can be drawn again without a YAML or section parser.
  */
 
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { cautionsOf, tablesOf } from "./facts";
+import { cautionsOf, plain, tablesOf } from "./facts";
 import type { Statement } from "./mapper-xml";
 import { type Scan, type Usage, type XmlSource, findUsages, safeSegment } from "./scan";
-import { HOME, BASE } from "./templates";
+import { BASE, HOME } from "./templates";
 
 export const RESULT_SHAPES = ["single", "list", "scalar", "none"] as const;
 
-export interface Description {
-  description: string;
+export interface Enrichment {
   domain: string;
   category: string;
   category_name: string;
@@ -27,10 +28,8 @@ export interface Description {
   warnings?: string[];
   /** Why this query should not be copied; sets `reference: caution`. */
   caution?: string;
-  patterns?: Array<{ name: string; description?: string; example?: string }>;
   /** Keys of similar statements. */
   similar?: string[];
-  tables?: Array<{ name: string; description: string }>;
 }
 
 export interface Entry {
@@ -40,9 +39,11 @@ export interface Entry {
   source: XmlSource;
   usages: Usage[];
   status: "new" | "changed" | "same" | "documented";
+  /** The one-line description matches the current SQL. */
+  described: boolean;
 }
 
-type Stored = Description & { hash: string };
+type Stored = Enrichment & { hash: string };
 
 const hashOf = (s: Statement): string => createHash("sha1").update(JSON.stringify([s.sql, s.fragments])).digest("hex").slice(0, 12);
 
@@ -50,13 +51,16 @@ const docFile = (outDir: string, key: string): string => path.join(outDir, `${ke
 
 const readIf = (file: string): string | undefined => (fs.existsSync(file) ? fs.readFileSync(file, "utf-8") : undefined);
 
-function writeFile(file: string, content: string): void {
+/** Whole file or nothing: an interrupted run must not leave a cut document and a lost memo. */
+export function writeAtomic(file: string, content: string): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, content, "utf-8");
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, content, "utf-8");
+  fs.renameSync(tmp, file);
 }
 
 const writeIfMissing = (file: string, content: string): void => {
-  if (!fs.existsSync(file)) writeFile(file, content);
+  if (!fs.existsSync(file)) writeAtomic(file, content);
 };
 
 const front = (doc: string): string => /^---\n([\s\S]*?)\n---/.exec(doc.replace(/\r\n/g, "\n"))?.[1] ?? "";
@@ -106,7 +110,7 @@ function handWritten(outDir: string): Set<string> {
   return keys;
 }
 
-export function planEntries(scan: Scan, outDir: string): { entries: Entry[]; removed: string[] } {
+export function planEntries(scan: Scan, outDir: string, opts: { keepMissing?: boolean } = {}): { entries: Entry[]; removed: string[] } {
   const ids = scan.sources.flatMap((x) => x.mapper.statements.map((s) => ({ namespace: x.mapper.namespace, id: s.id })));
   const usages = findUsages(scan.root, [...new Map(ids.map((i) => [`${i.namespace}.${i.id}`, i])).values()]);
   const manual = handWritten(outDir);
@@ -127,18 +131,20 @@ export function planEntries(scan: Scan, outDir: string): { entries: Entry[]; rem
       const status: Entry["status"] =
         old.raw === undefined
           ? manual.has(`${source.mapper.namespace}#${statement.id}`) ? "documented" : "new"
-          : old.stored?.hash === hashOf(statement) ? "same" : "changed";
-      entries.push({ key, statement, source, usages: usages.get(`${source.mapper.namespace}.${statement.id}`) ?? [], status });
+          : value(front(old.raw), "sql_hash") === hashOf(statement) ? "same" : "changed";
+      const described = value(front(old.raw ?? ""), "described_hash") === hashOf(statement);
+      entries.push({ key, statement, source, usages: usages.get(`${source.mapper.namespace}.${statement.id}`) ?? [], status, described });
     }
     present.set(sourcePath(scan, source), new Set([...taken].map((n) => `${source.dir}/${n}`)));
   }
 
-  const projects = new Set(scan.sources.map((s) => s.project));
   const removed: string[] = [];
-  for (const file of markdownFiles(outDir)) {
+  for (const file of opts.keepMissing ? [] : markdownFiles(outDir)) {
     const meta = front(fs.readFileSync(file, "utf-8"));
     const source = value(meta, "source");
-    if (!source || !value(meta, "sql_hash") || value(meta, "status") === "removed" || !projects.has(value(meta, "project") ?? "")) continue;
+    const id = value(meta, "project_id");
+    if (!source || !value(meta, "sql_hash") || value(meta, "status") === "deprecated" || value(meta, "project") !== scan.project) continue;
+    if (id && scan.projectId && id !== scan.projectId) continue;
     const key = path.relative(outDir, file).split(path.sep).join("/").slice(0, -3);
     const keys = present.get(source);
     // Its XML was scanned without it, or is gone.
@@ -152,104 +158,61 @@ const sourcePath = (scan: Scan, source: XmlSource): string => path.relative(scan
 export function markRemoved(keys: string[], outDir: string): void {
   for (const key of keys) {
     const file = docFile(outDir, key);
-    const gone = fs.readFileSync(file, "utf-8").replace(/^---\r?\n/, "---\nstatus: removed\n");
-    writeFile(file, gone.replace(/^reference: .*$/m, 'reference: "caution"'));
+    const gone = fs.readFileSync(file, "utf-8").replace(/^---\r?\n/, "---\nstatus: deprecated\n");
+    writeAtomic(file, gone.replace(/^reference: .*$/m, 'reference: "caution"'));
   }
 }
 
 const slug = (text: string): string => text.trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
-const patternName = (name: string): string => `ptn-${slug(name).replace(/^ptn-/, "")}`;
-const cell = (text: string): string => text.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+const oneLine = (v: string): string => v.replace(/\s*\n\s*/g, " ").replace(/<!--/g, "<! --").trim();
+const cell = (text: string): string => oneLine(text).replace(/\|/g, "\\|");
 const yaml = (v: string): string => JSON.stringify(v.replace(/\s*\n\s*/g, " "));
+const posix = (p: string): string => p.split(path.sep).join("/");
 
-function usageLine(u: Usage, scan: Scan, outDir: string, key: string): string {
-  const rel = path.relative(scan.root, u.file).split(path.sep).join("/");
-  const how = u.via === "queryId" ? "queryId" : "Mapper 호출";
-  const what = `\`${u.method || "?"}\` (${how})`;
-  // A link that leaves the project would carry this PC's folder layout into the wiki.
-  if (path.relative(scan.root, outDir).startsWith("..")) return `- \`${rel}:${u.line}\` ${what}`;
-  const link = path.relative(path.dirname(docFile(outDir, key)), u.file).split(path.sep).join("/");
-  return `- [${path.basename(u.file)}:${u.line}](${encodeURI(link)}#L${u.line}) ${what}`;
+/** A relative markdown link target from one file to another. */
+const href = (from: string, to: string): string => encodeURI(posix(path.relative(path.dirname(from), to))).replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/#/g, "%23");
+
+const tableFile = (outDir: string, name: string): string => path.join(outDir, "_tables", `${safeSegment(name)}.md`);
+
+/** Frontmatter line `name:` set to the already-formatted `text`; added before `updated:` when missing. */
+function setLine(doc: string, name: string, text: string): string {
+  const line = `${name}: ${text}`;
+  const has = new RegExp(`^${name}:.*$`, "m");
+  return has.test(front(doc)) ? doc.replace(has, () => line) : doc.replace(/^updated:/m, () => `${line}\nupdated:`);
 }
 
-function render(entry: Entry, scan: Scan, known: (key: string) => boolean, outDir: string, old: ReturnType<typeof readDoc>, updated: string): string {
-  const { key, statement: s, source } = entry;
-  const d = old.stored;
-  const tables = tablesOf([s.sql, ...s.fragments.map((f) => f.sql)].join("\n"));
-  const patterns = [...new Set((d?.patterns ?? []).map((p) => patternName(p.name)))];
-  const cautions = [
-    ...cautionsOf(s.kind, [s.sql, ...s.fragments.map((f) => f.sql)].join("\n")),
-    ...s.unresolved.map((id) => `include \`${id}\`를 찾지 못해 SQL이 불완전하다.`),
-    ...(d?.caution ? [d.caution] : []),
-  ];
-  const reference = old.review || cautions.length > 0 ? "caution" : "recommended";
-  const list = (name: string, items: string[]): string[] => (items.length ? [`${name}:`, ...items.map((i) => `  - ${yaml(i)}`)] : [`${name}: []`]);
-  const tags = ["sql", `sql/${s.kind}`, ...(d ? [`sql/${slug(d.domain)}/${slug(d.category)}`, `sql/shape/${d.result_shape}`] : [])];
-  const meta = [
-    "---",
-    "type: SQL",
-    ...(old.review ? ["review: caution"] : []),
-    `title: ${yaml(s.id)}`,
-    `description: ${yaml(d?.description ?? "")}`,
-    `domain: ${yaml(d?.domain ?? "")}`,
-    `category: ${yaml(d?.category ?? "")}`,
-    `category_name: ${yaml(d?.category_name ?? "")}`,
-    `project: ${yaml(source.project)}`,
-    `module: ${yaml(source.module)}`,
-    `dbms: ${yaml(source.dbms)}`,
-    `layer: ${yaml(source.layer)}`,
-    `query_type: ${s.kind}`,
-    `result_shape: ${yaml(d?.result_shape ?? "")}`,
-    `reference: ${yaml(reference)}`,
-    `mapper: ${source.mapper.namespace}`,
-    `statement_id: ${s.id}`,
-    `parameter_type: ${yaml(s.parameterType ?? "")}`,
-    `result_type: ${yaml(s.resultType ?? "")}`,
-    `source: ${yaml(sourcePath(scan, source))}`,
-    ...list("tables", tables.map((t) => `[[${t}]]`)),
-    ...list("patterns", patterns.map((p) => `[[${p}]]`)),
-    `search_when: ${yaml(d?.search_when ?? "")}`,
-    ...list("tags", tags),
-    `sql_hash: ${hashOf(s)}`,
-    `described: ${d?.hash === hashOf(s)}`,
-    `updated: ${updated}`,
-    "---",
-  ];
-  const section = (title: string, lines: string[]): string[] => (lines.length ? [`## ${title}`, "", ...lines, ""] : []);
-  const sql = (text: string): string[] => {
-    const fence = text.includes("```") ? "````" : "```";
-    return [`${fence}${text.includes("</") ? "xml" : "sql"}`, text, fence, ""];
-  };
-  const similar = (d?.similar ?? []).filter((k) => known(k) && k !== key).map((k) => `- [[${k}|${path.posix.basename(k)}]]`);
+const tagsOf = (kind: string, d?: Enrichment): string[] => ["sql", `sql/${kind}`, ...(d ? [`sql/${slug(d.domain)}/${slug(d.category)}`, `sql/shape/${d.result_shape}`] : [])];
 
+const START = "<!-- gdc:enrich -->";
+const END = "<!-- /gdc:enrich -->";
+
+function enrichBlock(d: Enrichment, outDir: string, key: string): string[] {
+  const list = (title: string, lines: string[]): string[] => (lines.length ? [`## ${title}`, "", ...lines, ""] : []);
+  const similar = (d.similar ?? []).filter((k) => k !== key && docState(outDir, k)).map((k) => `- [${path.posix.basename(k)}](${href(docFile(outDir, key), docFile(outDir, k))}) (${path.posix.dirname(k)})`);
   return [
-    ...meta,
+    START,
+    "> [!summary] 용도",
+    `> ${cell(d.purpose)}`,
+    `> **언제 참고하나:** ${cell(d.search_when)}`,
     "",
-    `# ${s.id}`,
-    "",
-    ...(d ? ["> [!summary] 용도", `> ${cell(d.purpose)}`, `> **언제 참고하나:** ${cell(d.search_when)}`, ""] : []),
-    ...section("파라미터", d?.params?.length ? ["| 파라미터 | 의미 |", "|---|---|", ...d.params.map((p) => `| \`#{${cell(p.name)}}\` | ${cell(p.meaning)} |`)] : []),
-    "## SQL",
-    "",
-    ...sql(s.sql),
-    ...s.fragments.flatMap((f) => [`### include: ${f.id}`, "", ...sql(f.sql)]),
-    "## 테이블",
-    "",
-    ...(tables.length ? tables.map((t) => `- [[${t}]]`) : ["- 없음"]),
-    "",
-    "## 사용처",
-    "",
-    ...(entry.usages.length ? usageLines(entry.usages, scan, outDir, key) : ["- 사용처 없음"]),
-    "",
-    ...section("작성 포인트", (d?.notes ?? []).map((n) => `- ${n}`)),
-    ...section("주의", [...cautions, ...(d?.warnings ?? [])].map((w) => `> [!warning] ${cell(w)}\n`)),
-    ...section("적용 패턴", patterns.map((p) => `- [[${p}]]`)),
-    ...section("유사 SQL", similar),
-    MEMO,
-    "",
-    ...(old.memo ? [old.memo, ""] : []),
-    ...(d ? [`<!-- gdc:desc ${JSON.stringify(d).replace(/>/g, "\\u003e")} -->`, ""] : []),
-  ].join("\n");
+    ...list("파라미터", d.params?.length ? ["| 파라미터 | 의미 |", "|---|---|", ...d.params.map((p) => `| \`#{${cell(p.name)}}\` | ${cell(p.meaning)} |`)] : []),
+    ...list("작성 포인트", (d.notes ?? []).map((n) => `- ${oneLine(n)}`)),
+    ...list("설명상 주의", [...(d.caution ? [d.caution] : []), ...(d.warnings ?? [])].map((w) => `- ${oneLine(w)}`)),
+    ...list("유사 SQL", similar),
+    END,
+  ];
+}
+
+const storedLine = (d: Stored): string => `<!-- gdc:desc ${JSON.stringify(d).replace(/>/g, "\\u003e")} -->`;
+
+function usageLine(u: Usage, scan: Scan, outDir: string, key: string): string {
+  const rel = posix(path.relative(scan.root, u.file));
+  const how = u.via === "queryId" ? "queryId" : "Mapper 호출";
+  const what = `\`${u.method || "?"}\` (${how})`;
+  const where = `\`${scan.project}: ${rel}:${u.line}\``;
+  // A link that leaves the project would carry this PC's folder layout into the wiki.
+  if (path.relative(scan.root, outDir).startsWith("..")) return `- ${where} ${what}`;
+  return `- ${where} ${what} [열기](${href(docFile(outDir, key), u.file)}#L${u.line})`;
 }
 
 /** Main code line by line; test code one line per file, so it does not bury the real callers. */
@@ -262,62 +225,210 @@ function usageLines(usages: Usage[], scan: Scan, outDir: string, key: string): s
   ];
 }
 
+/** databaseId, then the XML path, then syntax only one database has, then the project's setting. */
+function dbmsOf(s: Statement, source: XmlSource, fallback: string): string {
+  const declared = s.databaseId?.toLowerCase() ?? "";
+  if (declared.startsWith("oracle")) return "oracle";
+  if (declared.startsWith("postgres")) return "postgresql";
+  if (source.dbms) return source.dbms;
+  const text = plain([s.sql, ...s.fragments.map((f) => f.sql)].join("\n"));
+  const oracle = /\bSYSDATE\b|\bNVL\s*\(|\bROWNUM\b/i.test(text);
+  const postgres = /\bNOW\s*\(\s*\)|::\s*[a-z]|\bON\s+CONFLICT\b|\bLIMIT\b/i.test(text);
+  return oracle === postgres ? fallback : oracle ? "oracle" : "postgresql";
+}
+
+function render(entry: Entry, scan: Scan, outDir: string, old: ReturnType<typeof readDoc>, updated: string): string {
+  const { key, statement: s, source } = entry;
+  const hash = hashOf(s);
+  const oldMeta = front(old.raw ?? "");
+  const d = old.stored?.hash === hash ? old.stored : undefined;
+  const described = value(oldMeta, "described_hash") === hash;
+  const all = [s.sql, ...s.fragments.map((f) => f.sql)].join("\n");
+  const tables = tablesOf(all);
+  const cautions = [...cautionsOf(s.kind, all), ...s.unresolved.map((id) => `include \`${id}\`를 찾지 못해 SQL이 불완전하다.`)];
+  const reference = old.review || cautions.length > 0 || d?.caution ? "caution" : "recommended";
+  const list = (name: string, items: string[]): string[] => (items.length ? [`${name}:`, ...items.map((i) => `  - ${yaml(i)}`)] : [`${name}: []`]);
+  const meta = [
+    "---",
+    "type: SQL",
+    ...(old.review ? ["review: caution"] : []),
+    `title: ${yaml(s.id)}`,
+    `description: ${yaml(described ? (value(oldMeta, "description") ?? "") : "")}`,
+    `domain: ${yaml(d?.domain ?? "")}`,
+    `category: ${yaml(d?.category ?? "")}`,
+    `category_name: ${yaml(d?.category_name ?? "")}`,
+    `project: ${yaml(source.project)}`,
+    `project_id: ${yaml(scan.projectId)}`,
+    `module: ${yaml(source.module)}`,
+    `dbms: ${yaml(dbmsOf(s, source, scan.dbms))}`,
+    `layer: ${yaml(source.layer)}`,
+    `query_type: ${s.kind}`,
+    `result_shape: ${yaml(d?.result_shape ?? "")}`,
+    `reference: ${yaml(reference)}`,
+    `mapper: ${source.mapper.namespace}`,
+    `statement_id: ${s.id}`,
+    `parameter_type: ${yaml(s.parameterType ?? "")}`,
+    `result_type: ${yaml(s.resultType ?? "")}`,
+    `source: ${yaml(sourcePath(scan, source))}`,
+    ...list("tables", tables),
+    `search_when: ${yaml(d?.search_when ?? "")}`,
+    ...list("tags", tagsOf(s.kind, d)),
+    `sql_hash: ${hash}`,
+    ...(described ? [`described_hash: ${hash}`] : []),
+    ...(d ? [`enriched_hash: ${hash}`] : []),
+    `updated: ${updated}`,
+    "---",
+  ];
+  const section = (title: string, lines: string[]): string[] => (lines.length ? [`## ${title}`, "", ...lines, ""] : []);
+  const sql = (text: string): string[] => {
+    const fence = text.includes("```") ? "````" : "```";
+    return [`${fence}${text.includes("</") ? "xml" : "sql"}`, text, fence, ""];
+  };
+
+  return [
+    ...meta,
+    "",
+    `# ${s.id}`,
+    "",
+    ...(d ? [...enrichBlock(d, outDir, key), ""] : []),
+    "## SQL",
+    "",
+    ...sql(s.sql),
+    ...s.fragments.flatMap((f) => [`### include: ${f.id}`, "", ...sql(f.sql)]),
+    "## 테이블",
+    "",
+    ...(tables.length ? tables.map((t) => `- [${t}](${href(docFile(outDir, key), tableFile(outDir, t))})`) : ["- 없음"]),
+    "",
+    "## 사용처",
+    "",
+    ...(entry.usages.length ? usageLines(entry.usages, scan, outDir, key) : ["- 사용처 없음"]),
+    "",
+    ...section("주의", cautions.map((w) => `> [!warning] ${cell(w)}\n`)),
+    MEMO,
+    "",
+    ...(old.memo ? [old.memo, ""] : []),
+    ...(d ? [storedLine(d), ""] : []),
+  ].join("\n");
+}
+
 const today = (): string => new Date().toLocaleDateString("sv-SE");
 
 /** Writes the doc only when something besides its date changed. */
-function writeDoc(entry: Entry, scan: Scan, known: (key: string) => boolean, outDir: string, old: ReturnType<typeof readDoc>): void {
+function writeDoc(entry: Entry, scan: Scan, outDir: string): void {
   const file = docFile(outDir, entry.key);
-  if (old.raw !== undefined && render(entry, scan, known, outDir, old, value(front(old.raw), "updated") ?? "") === old.raw) return;
-  writeFile(file, render(entry, scan, known, outDir, old, today()));
+  const old = readDoc(file);
+  if (old.raw !== undefined && render(entry, scan, outDir, old, value(front(old.raw), "updated") ?? "") === old.raw) return;
+  writeAtomic(file, render(entry, scan, outDir, old, today()));
 }
-
-/** A similar statement of this scan, or one already documented in the folder. */
-const knownKeys = (entries: Entry[], outDir: string): ((key: string) => boolean) => {
-  const keys = new Set(entries.map((e) => e.key));
-  return (key) => keys.has(key) || (!key.split("/").includes("..") && fs.existsSync(docFile(outDir, key)));
-};
-
-const tableDoc = (name: string, description: string): string =>
-  ["---", "type: Table", `title: ${name}`, `description: ${yaml(description)}`, `table_name: ${name.toUpperCase()}`, "tags:", "  - sql-table", "---", "", `# ${name}`, "", description, "", "## 이 테이블을 쓰는 SQL", "", "![[sqls.base#이 문서를 참조하는 SQL]]", ""].join("\n");
 
 export function writeEntries(scan: Scan, entries: Entry[], outDir: string): void {
-  writeIfMissing(path.join(outDir, "sqls-home.md"), HOME);
   writeIfMissing(path.join(outDir, "sqls.base"), BASE);
-  const known = knownKeys(entries, outDir);
+  // Table docs exist before the SQL docs link to them.
   for (const entry of entries) {
     if (entry.status === "documented") continue;
-    writeDoc(entry, scan, known, outDir, readDoc(docFile(outDir, entry.key)));
-    const s = entry.statement;
-    for (const table of tablesOf([s.sql, ...s.fragments.map((f) => f.sql)].join("\n"))) {
-      writeIfMissing(path.join(outDir, "_tables", `${table}.md`), tableDoc(table, ""));
+    for (const table of tablesOf([entry.statement.sql, ...entry.statement.fragments.map((f) => f.sql)].join("\n"))) {
+      writeIfMissing(tableFile(outDir, table), tableDoc(table, "", []));
     }
-    const name = path.posix.basename(entry.source.dir);
-    writeIfMissing(
-      path.join(outDir, entry.source.dir, `${name}.index.md`),
-      ["---", "type: Index", `title: ${name}`, `description: ${yaml(`${entry.source.mapper.namespace}의 SQL`)}`, "tags:", "  - sql-index", "---", "", `# ${name}`, "", `\`${entry.source.mapper.namespace}\``, "", "![[sqls.base#같은 폴더 SQL]]", ""].join("\n"),
-    );
   }
+  for (const entry of entries) if (entry.status !== "documented") writeDoc(entry, scan, outDir);
+  writeIndexes(outDir);
 }
 
-export function applyDescription(entry: Entry, description: Description, scan: Scan, entries: Entry[], outDir: string): void {
-  const old = readDoc(docFile(outDir, entry.key));
-  old.stored = { ...description, hash: hashOf(entry.statement) };
-  writeDoc(entry, scan, knownKeys(entries, outDir), outDir, old);
+/** The keys of the SQL docs under `under` (a folder or one doc), relative to the wiki. */
+export function sqlDocs(outDir: string, under = ""): string[] {
+  const full = path.resolve(outDir, under);
+  const found = fs.existsSync(full) && fs.statSync(full).isFile() ? [full] : markdownFiles(full);
+  return found
+    .filter((f) => value(front(fs.readFileSync(f, "utf-8")), "sql_hash"))
+    .map((f) => posix(path.relative(outDir, f)).slice(0, -3))
+    .sort();
+}
 
-  for (const p of description.patterns ?? []) {
-    const name = patternName(p.name);
-    if (name === "ptn-" || !p.description) continue;
-    writeIfMissing(
-      path.join(outDir, "_patterns", `${name}.md`),
-      ["---", "type: Pattern", `title: ${name}`, `description: ${yaml(p.description)}`, "tags:", "  - sql-pattern", "---", "", `# ${p.name}`, "", p.description, "", ...(p.example ? ["```sql", p.example, "```", ""] : []), "## 이 패턴을 쓰는 SQL", "", "![[sqls.base#이 문서를 참조하는 SQL]]", ""].join("\n"),
-    );
+const inside = (outDir: string, key: string): boolean => !path.isAbsolute(key) && !key.split(/[\\/]/).includes("..") && path.resolve(outDir, `${key}.md`).startsWith(path.resolve(outDir) + path.sep);
+
+/** What is written for the current SQL; undefined when `key` is not an SQL doc of this wiki. */
+export function docState(outDir: string, key: string): { described: boolean; enriched: boolean; deprecated: boolean } | undefined {
+  const raw = inside(outDir, key) ? readIf(docFile(outDir, key)) : undefined;
+  const meta = front(raw ?? "");
+  const hash = value(meta, "sql_hash");
+  if (!hash) return undefined;
+  return { described: value(meta, "described_hash") === hash, enriched: value(meta, "enriched_hash") === hash, deprecated: value(meta, "status") === "deprecated" };
+}
+
+/** The document as a model should read it: without the memo and the stored JSON. */
+export function docBody(outDir: string, key: string): { meta: Record<string, string>; body: string } {
+  const raw = readDoc(docFile(outDir, key)).raw ?? "";
+  const meta = front(raw);
+  const body = raw.slice(raw.indexOf("\n---", 3) + 4).replace(DESC, "").split(/^##[ \t]*메모[ \t]*$/m)[0]!.trim();
+  return { meta: Object.fromEntries(["query_type", "dbms", "parameter_type", "result_type"].map((n) => [n, value(meta, n) ?? ""])), body };
+}
+
+export function describeDoc(outDir: string, key: string, description: string): void {
+  const file = docFile(outDir, key);
+  let doc = readIf(file)!.replace(/\r\n/g, "\n");
+  doc = setLine(doc, "description", yaml(oneLine(description)));
+  doc = setLine(doc, "described_hash", value(front(doc), "sql_hash")!);
+  writeAtomic(file, doc);
+}
+
+export function enrichDoc(outDir: string, key: string, detail: Enrichment): void {
+  const file = docFile(outDir, key);
+  let doc = readIf(file)!.replace(/\r\n/g, "\n");
+  const meta = front(doc);
+  const hash = value(meta, "sql_hash")!;
+  const stored: Stored = { ...detail, hash };
+  for (const name of ["domain", "category", "category_name", "result_shape", "search_when"] as const) doc = setLine(doc, name, yaml(detail[name]));
+  doc = setLine(doc, "enriched_hash", hash);
+  if (detail.caution) doc = setLine(doc, "reference", '"caution"');
+  doc = doc.replace(/^tags:\n(?:  - .*\n)*/m, () => `tags:\n${tagsOf(value(meta, "query_type") ?? "", detail).map((t) => `  - ${yaml(t)}`).join("\n")}\n`);
+  const block = enrichBlock(detail, outDir, key).join("\n");
+  const from = doc.indexOf(START);
+  doc = from >= 0 ? doc.slice(0, from) + block + doc.slice(doc.indexOf(END, from) + END.length) : doc.replace(/^## SQL$/m, () => `${block}\n\n## SQL`);
+  doc = `${doc.replace(new RegExp(`\\n?${DESC.source}`), "").trimEnd()}\n\n${storedLine(stored)}\n`;
+  writeAtomic(file, doc);
+}
+
+const INDEX_MARK = "<!-- gdc:index -->";
+
+const tableDoc = (name: string, description: string, lines: string[], memo = ""): string =>
+  ["---", "type: SQL Table", `title: ${yaml(name)}`, `description: ${yaml(description)}`, `table_name: ${yaml(name.toUpperCase())}`, "x-gdc: true", "tags:", "  - sql-table", "---", "", `# ${name}`, "", ...(description ? [description, ""] : []), "## 이 테이블을 쓰는 SQL", "", ...lines, "", MEMO, "", ...(memo ? [memo, ""] : [])].join("\n");
+
+const writeIfChanged = (file: string, content: string): void => {
+  if (readIf(file) !== content) writeAtomic(file, content);
+};
+
+/** The XML, table and root index pages, drawn again from the SQL documents. A page a person wrote stays. */
+export function writeIndexes(outDir: string): void {
+  const docs = sqlDocs(outDir).map((key) => {
+    const meta = front(fs.readFileSync(docFile(outDir, key), "utf-8"));
+    const names: string[] = [];
+    for (const line of /^tables:\n((?:  - .*\n?)*)/m.exec(meta)?.[1]?.split("\n") ?? []) if (line.trim()) names.push(JSON.parse(line.trim().slice(2)) as string);
+    return { key, project: value(meta, "project") ?? "", description: value(meta, "description") ?? "", deprecated: value(meta, "status") === "deprecated", tables: names };
+  });
+  const ours = (file: string, marker: string): boolean => !fs.existsSync(file) || readIf(file)!.includes(marker);
+  const entry = (from: string, d: (typeof docs)[number]): string => `* [${path.posix.basename(d.key)}](${href(from, docFile(outDir, d.key))})${d.description && d.description !== '""' ? ` - ${d.description}` : ""}${d.deprecated ? " (deprecated)" : ""}`;
+
+  const folders = new Map<string, typeof docs>();
+  for (const d of docs) folders.set(path.posix.dirname(d.key), [...(folders.get(path.posix.dirname(d.key)) ?? []), d]);
+  for (const [folder, list] of folders) {
+    const file = path.join(outDir, folder, "index.md");
+    if (ours(file, INDEX_MARK)) writeIfChanged(file, [INDEX_MARK, `# ${path.posix.basename(folder)}`, "", ...list.map((d) => entry(file, d)), ""].join("\n"));
   }
-  const used = new Set(tablesOf([entry.statement.sql, ...entry.statement.fragments.map((f) => f.sql)].join("\n")));
-  for (const t of description.tables ?? []) {
-    const name = t.name.trim().toLowerCase();
-    const file = path.join(outDir, "_tables", `${name}.md`);
-    // Only our own empty stub is filled; a described or hand-written table doc stays.
-    if (used.has(name) && t.description && readIf(file) === tableDoc(name, "")) writeFile(file, tableDoc(name, t.description));
+
+  const tables = new Map<string, typeof docs>();
+  for (const d of docs) for (const t of d.tables) tables.set(t, [...(tables.get(t) ?? []), d]);
+  for (const [name, list] of tables) {
+    const file = tableFile(outDir, name);
+    if (!ours(file, "x-gdc: true")) continue;
+    const old = readDoc(file);
+    const lines = [...new Set(list.map((d) => d.project))].sort().flatMap((project) => [`### ${project}`, "", ...list.filter((d) => d.project === project).map((d) => entry(file, d)), ""]);
+    writeIfChanged(file, tableDoc(name, value(front(old.raw ?? ""), "description")?.replace(/^""$/, "") ?? "", lines.slice(0, -1), old.memo));
+  }
+
+  const root = path.join(outDir, "index.md");
+  if (ours(root, INDEX_MARK)) {
+    const list = [...folders.keys()].sort().map((f) => `* [${f}](${href(root, path.join(outDir, f, "index.md"))}) - SQL ${folders.get(f)!.length}개`);
+    writeIfChanged(root, [HOME, "## 목록", "", ...list, ""].join("\n"));
   }
 }
 

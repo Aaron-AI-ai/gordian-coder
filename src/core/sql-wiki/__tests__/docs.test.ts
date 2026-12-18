@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { type Description, applyDescription, existingCategories, markRemoved, planEntries, writeEntries } from "../docs";
+import { type Enrichment, describeDoc, enrichDoc, existingCategories, markRemoved, planEntries, writeEntries } from "../docs";
 import { scanTarget } from "../scan";
 import { MAPPER, NS, XML_PG, project, write } from "./fixtures";
 
@@ -15,8 +15,7 @@ beforeEach(() => {
 
 const PG = "shop/shop-online/postgres/online/OrderMapper/selectOrder";
 const read = (key: string, dir = out) => fs.readFileSync(path.join(dir, `${key}.md`), "utf-8");
-const DESC: Description = {
-  description: "주문번호로 주문을 조회한다.",
+const DESC: Enrichment = {
   domain: "od",
   category: "ord",
   category_name: "주문",
@@ -24,9 +23,7 @@ const DESC: Description = {
   purpose: "주문 단건 조회 --> 화면 상세",
   search_when: "주문번호로 주문 한 건이 필요할 때",
   params: [{ name: "ordNo", meaning: "주문번호" }],
-  patterns: [{ name: "PK 단건/../x", description: "PK로 한 건" }],
   similar: ["shop/shop-online/oracle/online/OrderMapper/selectOrder", "nope"],
-  tables: [{ name: "od_tbt_ord", description: "주문" }],
 };
 
 function run(dir = out) {
@@ -38,7 +35,8 @@ function run(dir = out) {
 }
 const describeAll = (dir = out) => {
   const { scan, entries } = run(dir);
-  for (const e of entries) applyDescription(e, DESC, scan, entries, dir);
+  for (const e of entries) describeDoc(dir, e.key, "주문번호로 주문을 조회한다.");
+  for (const e of entries) enrichDoc(dir, e.key, DESC);
 };
 const statuses = () => [...new Set(run().entries.map((e) => e.status))];
 
@@ -48,29 +46,27 @@ describe("documents", () => {
     for (const key of [PG, PG.replace("postgres", "oracle")]) {
       const doc = read(key);
       expect(doc).toContain("SELECT ord_no FROM od_tbt_ord WHERE 1=1 AND ord_no = #{ordNo}");
-      expect(doc).toContain('described: false');
-      expect(doc).toContain("[[od_tbt_ord]]");
+      expect(doc).not.toContain("described_hash");
+      expect(doc).toContain("[od_tbt_ord](");
       expect(doc).toContain("OrderService.java#L11");
       expect(doc).toContain("`find`");
     }
     expect(read(PG.replace("selectOrder", "deleteAll"))).toContain("사용처 없음");
     expect(read(PG.replace("selectOrder", "deleteAll"))).toContain('reference: "caution"');
-    for (const f of ["sqls-home.md", "sqls.base", "_tables/od_tbt_ord.md", "shop/shop-online/postgres/online/OrderMapper/OrderMapper.index.md"]) {
+    for (const f of ["index.md", "sqls.base", "_tables/od_tbt_ord.md", "shop/shop-online/postgres/online/OrderMapper/index.md"]) {
       expect(fs.existsSync(path.join(out, f))).toBe(true);
     }
   });
 
-  test("a description is kept on rerun and filled into table and pattern docs", () => {
+  test("descriptions and detail are kept on rerun and listed in the table doc", () => {
     describeAll();
     expect(statuses()).toEqual(["same"]);
     const doc = read(PG);
     expect(doc).toContain("주문 단건 조회 --> 화면 상세");
     expect(doc).toContain('description: "주문번호로 주문을 조회한다."');
-    expect(doc).toContain("[[shop/shop-online/oracle/online/OrderMapper/selectOrder|selectOrder]]");
+    expect(doc).toContain("[selectOrder](../../../oracle/online/OrderMapper/selectOrder.md)");
     expect(doc.split("<!-- gdc:desc")[0]).not.toContain("nope");
-    expect(doc).toContain("[[ptn-pk-단건-x]]");
-    expect(read("_patterns/ptn-pk-단건-x")).toContain("PK로 한 건");
-    expect(read("_tables/od_tbt_ord")).toContain('description: "주문"');
+    expect(read("_tables/od_tbt_ord")).toContain("주문번호로 주문을 조회한다.");
     expect(existingCategories(out)).toEqual([{ domain: "od", category: "ord", category_name: "주문" }]);
   });
 
@@ -86,7 +82,7 @@ describe("documents", () => {
     expect(doc).toContain("확인 필요");
     expect(doc).toContain("review: caution");
     expect(doc).toContain('reference: "caution"');
-    expect(doc).toContain("described: false");
+    expect(doc).not.toContain("described_hash");
   });
 
   test("an unchanged run rewrites nothing", () => {
@@ -109,7 +105,7 @@ describe("documents", () => {
     write(root, XML_PG, MAPPER().replace(/<delete[\s\S]*<\/delete>/, ""));
     const gone = PG.replace("selectOrder", "deleteAll");
     expect(run().removed).toEqual([gone]);
-    expect(read(gone)).toContain("status: removed");
+    expect(read(gone)).toContain("status: deprecated");
   });
 
   test("outside the project, usages are project paths without links", () => {
@@ -118,7 +114,7 @@ describe("documents", () => {
     const doc = read(PG, outside);
     expect(doc).toContain("shop-online/src/main/java/a/b/service/OrderService.java:11");
     expect(doc).not.toContain(root);
-    expect(doc).not.toContain("](");
+    expect(doc).not.toContain("[열기]");
   });
 });
 

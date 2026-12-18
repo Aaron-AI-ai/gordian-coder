@@ -16,6 +16,7 @@ export interface Statement {
   unresolved: string[];
   parameterType?: string;
   resultType?: string;
+  databaseId?: string;
 }
 
 export interface MapperXml {
@@ -94,6 +95,7 @@ export function parseMapperXml(xml: string): MapperXml | null {
         unresolved,
         parameterType: attr(e.attrs, "parameterType"),
         resultType: attr(e.attrs, "resultType") ?? attr(e.attrs, "resultMap"),
+        databaseId: attr(e.attrs, "databaseId"),
       };
     });
   return { namespace, statements, fragments: new Map([...fragments].map(([id, inner]) => [id, body(inner)])) };

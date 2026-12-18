@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type SqlWikiDocInput, completeStage, endSession, gateTool, getSession, noteUserMessage, startSession } from "../workflow";
-import { XML_PG, project, write } from "./fixtures";
+import { completeStage, endSession, gateTool, getSession, noteUserMessage, startSession } from "../workflow";
+import * as enrich from "../enrich";
+import { unitCall } from "../units";
+import { project, write } from "./fixtures";
 
 const SID = "kb-1";
 let root: string;
@@ -12,21 +14,24 @@ beforeEach(() => {
 });
 afterEach(() => endSession(SID));
 
-const doc = (key: string): SqlWikiDocInput => ({ key, description: "d", domain: "od", category: "ord", category_name: "주문", result_shape: "single", purpose: "p", search_when: "w" });
-const keys = () => getSession(SID)!.batch;
+const doc = (key: string) => ({ key, description: `${key} 설명` });
+const PG = "shop/shop-online/postgres/online/OrderMapper";
 const plan = (inputs = {}) => completeStage(SID, { stage: "plan", note: "계획", inputs });
 const approve = () => {
   noteUserMessage(SID, Date.now() + 1000);
   return completeStage(SID, { stage: "plan", user_approved: true });
 };
-const describeBatch = () => completeStage(SID, { stage: "describe", docs: keys().map(doc) });
 const out = () => path.join(root, ".fico/kb/sqls");
+const read = (file: string) => fs.readFileSync(path.join(out(), file), "utf-8");
+const keys = () => getSession(SID)!.run!.keys;
+/** `n` more statements in one XML. */
+const many = (n: number) => write(root, "shop-online/src/main/resources/mapper/Many.xml", `<mapper namespace="z.Many">${Array.from({ length: n }, (_, i) => `<select id="q${i}">SELECT ${i} FROM t</select>`).join("")}</mapper>`);
 
 describe("plan", () => {
   test("reports counts and writes nothing before approval", () => {
     const result = plan();
     expect(result).toContain("statement 4개");
-    expect(result).toContain("설명할 것 4개");
+    expect(result).toContain("전체 4, 설명 완료 0, 남음 4");
     expect(result).toContain(out());
     expect(fs.existsSync(out())).toBe(false);
     expect(completeStage(SID, { stage: "plan", user_approved: true })).toStartWith("Rejected");
@@ -54,55 +59,96 @@ describe("plan", () => {
 });
 
 describe("describe and report", () => {
-  test("approval writes skeletons and hands out the batch with its SQL", () => {
+  test("approval writes every document and lists a small rest inline", () => {
     plan();
     const result = approve();
     expect(result).toContain("SELECT ord_no FROM od_tbt_ord");
-    expect(result).toContain("OrderService.find");
+    expect(result).toContain("OrderService.java:11");
+    expect(result).not.toContain("subagent per unit");
     expect(keys()).toHaveLength(4);
-    expect(fs.existsSync(path.join(out(), `${keys()[0]}.md`))).toBe(true);
+    expect(gateTool(SID, "task", {})).toBeNull();
+    expect(gateTool(SID, "write", {})).toContain("not allowed");
   });
 
-  test("a missing key or field is refused, nothing is applied", () => {
+  test("what is sent is saved at once; a new session continues with the rest", () => {
     plan();
     approve();
-    const [first, ...rest] = keys();
-    expect(completeStage(SID, { stage: "describe", docs: rest.map(doc) })).toContain(first!);
-    const bad = keys().map(doc);
-    bad[0]!.search_when = " ";
-    expect(completeStage(SID, { stage: "describe", docs: bad })).toContain("search_when");
-    expect(completeStage(SID, { stage: "describe", docs: [...keys().map(doc), doc("x/y")] })).toContain("x/y");
-    expect(fs.readFileSync(path.join(out(), `${first}.md`), "utf-8")).toContain("described: false");
-    expect(completeStage(SID, { stage: "describe" })).toContain(first!);
-  });
-
-  test("all described leads to the report, and a rerun has nothing to describe", () => {
-    plan();
-    approve();
-    expect(describeBatch()).toContain('stage "report"');
-    const result = completeStage(SID, { stage: "report", note: "요약" });
-    const file = /Report written: (.+)/.exec(result)![1]!;
-    expect(fs.readFileSync(file, "utf-8")).toContain("요약");
-    expect(getSession(SID)).toBeUndefined();
-
+    const [first, second] = keys();
+    expect(completeStage(SID, { stage: "describe", docs: [doc(first!), doc("x/y"), { key: second!, description: " " }] })).toContain("Saved 1.");
+    expect(read(`${first}.md`)).toContain(`${first} 설명`);
+    expect(completeStage(SID, { stage: "describe", docs: [doc("x/y")] })).toStartWith("Rejected");
+    expect(fs.readFileSync(path.join(root, ".fico/report/f-sql-wiki/progress.md"), "utf-8")).toContain("완료 1, 남음 3");
+    endSession(SID);
     startSession(SID, "", root);
-    expect(plan()).toContain("설명할 것 0개");
-    expect(approve()).toContain('stage "report"');
+    expect(plan()).toContain("전체 4, 설명 완료 1, 남음 3");
   });
 
-  test("batches of 10, at most 100 a run", () => {
-    const many = Array.from({ length: 105 }, (_, i) => `<select id="s${i}">SELECT a FROM t_${i}</select>`).join("\n");
-    write(root, XML_PG, `<mapper namespace="z.Many">${many}</mapper>`);
-    expect(plan({ target: XML_PG })).toContain("이번에 100개");
+  test("all described leads to the report, and the indexes carry the descriptions", () => {
+    plan();
     approve();
-    let batches = 0;
-    while (getSession(SID)!.stage === "describe") {
-      expect(keys().length).toBeLessThanOrEqual(10);
-      describeBatch();
-      batches++;
-    }
-    expect(batches).toBe(10);
-    const report = completeStage(SID, { stage: "report", note: "n" });
-    expect(fs.readFileSync(/Report written: (.+)/.exec(report)![1]!, "utf-8")).toContain("남은 설명: 5개");
+    expect(completeStage(SID, { stage: "describe", docs: keys().map(doc) })).toContain("Current stage: report");
+    expect(read(`${PG}/index.md`)).toContain("설명");
+    expect(completeStage(SID, { stage: "report", note: "끝" })).toContain("Report written");
+    startSession(SID, "", root);
+    expect(plan()).toContain("남음 0");
+    expect(approve()).toContain("Current stage: report");
+  });
+
+  test("a large rest is split into units for subagents, with no limit per run", () => {
+    many(130);
+    plan();
+    const result = approve();
+    expect(keys()).toHaveLength(134);
+    expect(result).toContain("남음 134");
+    expect(result).toContain("unit 4:");
+    expect(result).not.toContain("unit 6:");
+    expect(result).not.toContain("SELECT 7 FROM t");
+    expect(completeStage(SID, { stage: "describe", self: true })).toContain("### ");
+  });
+
+  test("the subagent tool reads and saves only the keys of an approved run", () => {
+    plan();
+    expect(unitCall({ mode: "describe", wiki: path.join(root, "other"), keys: [] })).toStartWith("Rejected");
+    approve();
+    const [first] = keys();
+    expect(unitCall({ mode: "describe", wiki: out(), keys: [first!, "../../settings"] })).toContain(first!);
+    expect(unitCall({ mode: "describe", wiki: out(), keys: ["../../settings"] })).toStartWith("Rejected");
+    expect(unitCall({ mode: "describe", wiki: out(), docs: [doc("../x")] })).toStartWith("Rejected");
+    expect(unitCall({ mode: "describe", wiki: out(), docs: keys().map(doc) })).toStartWith("Saved 4.");
+    expect(completeStage(SID, { stage: "describe" })).toContain("Current stage: report");
+  });
+});
+
+describe("enrich", () => {
+  const EID = "kb-e";
+  const detail = (key: string) => ({ key, domain: "od", category: "ord", category_name: "주문", result_shape: "single" as const, purpose: "p", search_when: "w" });
+  const enrichPlan = (inputs = {}) => enrich.completeStage(EID, { stage: "plan", note: "계획", inputs });
+  const enrichApprove = () => {
+    enrich.noteUserMessage(EID, Date.now() + 1000);
+    return enrich.completeStage(EID, { stage: "plan", user_approved: true });
+  };
+  beforeEach(() => {
+    plan();
+    approve();
+    enrich.startSession(EID, "", root);
+  });
+  afterEach(() => enrich.endSession(EID));
+
+  test("needs only the wiki, writes the detail, and skips it next time", () => {
+    fs.rmSync(path.join(root, "shop-online"), { recursive: true });
+    expect(enrichPlan({ path: PG })).toContain("상세 설명할 것 2개");
+    expect(enrichApprove()).toContain("SELECT ord_no FROM od_tbt_ord");
+    const run = enrich.getSession(EID)!.run!;
+    expect(enrich.completeStage(EID, { stage: "describe", docs: run.keys.map(detail) })).toContain("Current stage: report");
+    expect(read(`${PG}/selectOrder.md`)).toContain("언제 참고하나");
+    expect(enrich.completeStage(EID, { stage: "report", note: "끝" })).toContain("Report written");
+    enrich.startSession(EID, "", root);
+    expect(enrichPlan({ path: PG })).toStartWith("Rejected: nothing to enrich");
+  });
+
+  test("refuses a folder outside the wiki and a place that is no wiki", () => {
+    expect(enrichPlan({ path: "shop-online" })).toStartWith("Rejected");
+    expect(enrichPlan({ path: "../../.." })).toStartWith("Rejected");
+    expect(enrichPlan({ wiki: "shop-online" })).toStartWith("Rejected");
   });
 });

@@ -5,7 +5,7 @@
 import type { StatementKind } from "./mapper-xml";
 
 /** CDATA markers, dynamic tags, `${}` prefixes, comments and string literals carry no table names. */
-const plain = (sql: string): string =>
+export const plain = (sql: string): string =>
   sql
     .replace(/<!\[CDATA\[|\]\]>/g, " ")
     .replace(/<\/?[A-Za-z]+(?:\s+[\w:]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\/?>/g, " ")
