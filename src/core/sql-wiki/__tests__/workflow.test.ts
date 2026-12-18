@@ -66,7 +66,9 @@ describe("describe and report", () => {
     expect(result).toContain("OrderService.java:11");
     expect(result).not.toContain("subagent per unit");
     expect(keys()).toHaveLength(4);
-    expect(gateTool(SID, "task", {})).toBeNull();
+    expect(gateTool(SID, "task", { subagent_type: "f-sql-wiki-worker" })).toBeNull();
+    expect(gateTool(SID, "task", { subagent_type: "general" })).toContain("Only the f-sql-wiki-worker");
+    expect(gateTool(SID, "task", {})).toContain("Only the f-sql-wiki-worker");
     expect(gateTool(SID, "write", {})).toContain("not allowed");
   });
 
@@ -144,6 +146,13 @@ describe("enrich", () => {
     expect(enrich.completeStage(EID, { stage: "report", note: "끝" })).toContain("Report written");
     enrich.startSession(EID, "", root);
     expect(enrichPlan({ path: PG })).toStartWith("Rejected: nothing to enrich");
+  });
+
+  test("starts only its own worker subagent", () => {
+    enrichPlan({ path: PG });
+    enrichApprove();
+    expect(enrich.gateTool(EID, "task", { subagent_type: "general" })).toContain("Only the f-sql-wiki-worker");
+    expect(enrich.gateTool(EID, "task", { subagent_type: "f-sql-wiki-worker" })).toBeNull();
   });
 
   test("refuses a folder outside the wiki and a place that is no wiki", () => {

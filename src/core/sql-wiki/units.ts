@@ -28,6 +28,10 @@ export interface Run {
 
 export type DocInput = { key: string; description?: string } & Partial<Enrichment>;
 
+/** `task` is open only for the worker: any other subagent could write what the stage blocks. */
+export const refusedTask = (tool: string, args: Record<string, unknown>): string | null =>
+  tool === "task" && args.subagent_type !== WORKER_AGENT ? `Only the ${WORKER_AGENT} subagent may be started (subagent_type "${WORKER_AGENT}").` : null;
+
 // ponytail: in memory like the workflow sessions; after a restart the command is simply run again.
 const runs = new Map<string, Run>();
 const runId = (wiki: string, mode: Mode): string => `${mode}\0${path.resolve(wiki)}`;

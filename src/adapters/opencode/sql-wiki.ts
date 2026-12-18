@@ -51,7 +51,7 @@ export function createSqlWikiModule(input: PluginInput): OpenCodeModule {
       mode: "subagent",
       description: "Writes the descriptions of one unit of the SQL wiki (used by /f-sql-wiki and /f-sql-wiki-enrich).",
       prompt: WORKER_PROMPT,
-      tools: { write: false, edit: false, patch: false, bash: false, task: false },
+      tools: { write: false, edit: false, patch: false, apply_patch: false, multiedit: false, bash: false, task: false },
     };
   };
 

@@ -12,7 +12,7 @@ import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, plan
 import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
 import { docState, existingCategories, sqlDocs, writeIndexes } from "./docs";
-import { type DocInput, type Run, pendingOf, saveDocs, startRun, workText } from "./units";
+import { type DocInput, type Run, pendingOf, refusedTask, saveDocs, startRun, workText } from "./units";
 import { DEFAULT_OUT_DIR, configuredDir } from "./workflow";
 
 export { MAX_WAIT_CALLS };
@@ -113,7 +113,7 @@ export function renderStageGuide(stageId: EnrichStageId): string {
   ].join("\n");
 }
 
-export function gateTool(sessionId: string, tool: string, _args: Record<string, unknown>): string | null {
+export function gateTool(sessionId: string, tool: string, args: Record<string, unknown>): string | null {
   const session = sessions.get(sessionId);
   if (!session) return null;
   if (tool !== STAGE_TOOL && awaitingReply(session)) {
@@ -121,7 +121,7 @@ export function gateTool(sessionId: string, tool: string, _args: Record<string, 
     return `${COMMAND_NAME}: the plan is waiting for the user's reply. Do not call ${tool} or any other tool. END YOUR TURN now.`;
   }
   if (STAGES[session.stage].blocked.includes(tool)) return `${COMMAND_NAME}: ${tool} is not allowed in the ${session.stage} stage.\n\n${renderStageGuide(session.stage)}`;
-  return null;
+  return refusedTask(tool, args);
 }
 
 function submitPlan(session: EnrichSession, input: EnrichStageInput): string {
