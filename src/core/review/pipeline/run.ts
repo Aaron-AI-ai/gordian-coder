@@ -19,7 +19,14 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statS
 import { join } from "node:path";
 
 import { SEVERITIES, dedupeFindings, reportScriptWarning, verdict, type Finding, type Severity } from "../contract";
-import { collectTargets, resolveDiffRange, type CommitSpec } from "./context";
+import {
+  collectTargets,
+  countOutsideCwd,
+  outsideNote,
+  resolveDiffRange,
+  unreadableTargets,
+  type CommitSpec,
+} from "./context";
 import { ACTIVE_RUN_IDLE_MS, FinalizeCacheSchema, MAX_RUN_TARGETS, MAX_UNFINISHED_RUNS, RUN_BATCH_SIZE, absoluteOutputPath, createRun, diskTextHash, filesSnapshotIdentity, finalizeFingerprint, pruneRuns, readRunResults, reviewCriteriaIdentity, runCoverage, runFreshness, runLastActivity, unfinishedRuns } from "./run-store";
 import { loadRun, resultUnit, runUnits, type RunInput, type RunMeta } from "./artifact";
 import type { FileStatus, ReportContext } from "../report/html";
@@ -213,7 +220,15 @@ export async function planReview(args: PlanReviewArgs, cwd: string, sessionId?: 
   } catch (err) {
     return `Could not collect review targets: ${err instanceof Error ? err.message : String(err)}`;
   }
-  if (targets.length === 0) return "No files to review (empty target set after excludes).";
+  const outsideCwd = countOutsideCwd(range, cwd);
+  if (targets.length === 0) {
+    const why = outsideCwd ? ` ${outsideNote(outsideCwd)}` : "";
+    return `No files to review (empty target set after excludes).${why}`;
+  }
+  const unreadable = unreadableTargets(range, targets, cwd);
+  if (unreadable.length) {
+    return `❌ Cannot read ${unreadable.join(", ")} at the reviewed range. Nothing was reviewed.`;
+  }
   if (targets.length > MAX_RUN_TARGETS) {
     return (
       `❌ ${targets.length} files exceed the per-run cap of ${MAX_RUN_TARGETS}. ` +
@@ -256,6 +271,7 @@ export async function planReview(args: PlanReviewArgs, cwd: string, sessionId?: 
     sourceIdentity: range ?? filesSnapshotIdentity(cwd, targets),
     criteriaIdentity: reviewCriteriaIdentity(cwd),
     excludes: [...(config.exclude ?? []), ...(args.exclude ?? [])],
+    ...(outsideCwd ? { outsideCwd } : {}),
     ...(config.fcqFix === true ? { fcqFix: true } : {}),
     input: planInput(args),
     ...(sessionId ? { createdBy: sessionId } : {}),
@@ -444,6 +460,7 @@ export function renderPlanInstructions(meta: RunMeta, cwd: string): string {
     `Run created: ${meta.runId} — ${meta.targets.length} file(s)${split ? ` → ${units.length} unit(s)` : ""}, mode: ${meta.range ? `commit diff (${meta.range})` : "explicit files"}${meta.whole ? " · whole-file" : ""}${(meta.deepPasses ?? 1) > 1 ? ` · ${meta.deepPasses} review rounds/target` : ""}${meta.failOn ? ` · gate: failOn=${meta.failOn}` : ""}${meta.judge ? ` · judge gate on` : ""}${meta.fcqFix ? ` · fix pass on` : ""}.`,
     settingsLine,
     reportLine,
+    ...(meta.outsideCwd ? [`⚠️ ${outsideNote(meta.outsideCwd)}`] : []),
     ...(split
       ? [`Units (spawn in this order; a large file is split into segment units — ONE f-reviewer per unit):`]
       : []),
@@ -653,6 +670,7 @@ export async function finalizeRun(runId: string, cwd: string, sessionId?: string
     mode,
     range: meta.range,
     excludes: meta.excludes ?? [],
+    outsideCwd: meta.outsideCwd,
     rubricSources: rubric,
     generatedAt: manifestTimestamp(new Date(meta.createdAt)),
   });
@@ -673,6 +691,7 @@ export async function finalizeRun(runId: string, cwd: string, sessionId?: string
     settings: [
       mode,
       ...(meta.excludes?.length ? [`exclude ${meta.excludes.join(", ")}`] : []),
+      ...(meta.outsideCwd ? [`${meta.outsideCwd} file(s) outside this folder not reviewed`] : []),
       ...((meta.deepPasses ?? 1) > 1 ? [`deepPasses ${meta.deepPasses}`] : []),
       ...(meta.judge ? [`judge${meta.judgeRounds !== undefined ? ` ×${meta.judgeRounds}` : ""}`] : []),
       ...(meta.fcq ? [`fcq ${meta.fcq.status}${meta.fcqFix ? " + fix" : ""}`] : []),

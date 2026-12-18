@@ -190,6 +190,8 @@ export interface RunMeta {
   /** Effective exclude globs (config + plan args), kept for the report's
    * Review Context appendix. */
   excludes?: string[];
+  /** Changed files above the review folder, left out of the run. */
+  outsideCwd?: number;
   /** Static analysis (fcq) step outcome; absent when not enabled for the run. */
   fcq?: FcqRunStatus;
   /** Config `fcqFix`: reviewers must write a TO-BE fix for every fcq hit, not
@@ -225,6 +227,7 @@ export const RunMetaSchema: z.ZodType<RunMeta> = z.object({
   sourceIdentity: z.string().optional(),
   criteriaIdentity: z.string().optional(),
   excludes: z.array(z.string()).optional(),
+  outsideCwd: z.number().int().min(0).optional(),
   fcq: FcqRunStatusSchema.optional(),
   fcqFix: z.boolean().optional(),
   input: RunInputSchema.optional(),

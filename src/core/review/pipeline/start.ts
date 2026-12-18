@@ -14,7 +14,15 @@
  */
 
 import { REQUIRED_CATEGORIES, SEVERITIES, type Severity } from "../contract";
-import { collectTargets, buildDiffMap, resolveDiffRange, type CommitSpec } from "./context";
+import {
+  collectTargets,
+  buildDiffMap,
+  countOutsideCwd,
+  outsideNote,
+  resolveDiffRange,
+  unreadableTargets,
+  type CommitSpec,
+} from "./context";
 import { loadConfig, resolveDeepPasses, resolveMaxIter, resolveMaxToolCalls } from "../config";
 import { buildRubric, loadFrameworkGuide, loadExtraRules, rubricSources } from "../evidence/rubric";
 
@@ -337,12 +345,21 @@ async function startReviewUnlocked(
   } catch (err) {
     return `Could not collect review targets: ${err instanceof Error ? err.message : String(err)}`;
   }
-  if (targets.length === 0) return "No files to review (empty target set after excludes).";
+  if (targets.length === 0) {
+    const outside = countOutsideCwd(resolveDiffRange(commit, !!args.files?.length), cwd);
+    const why = outside ? ` ${outsideNote(outside)}` : "";
+    return `No files to review (empty target set after excludes).${why}`;
+  }
 
   // Commit spec → `git diff` range string (e.g. "A..B"), or null for a
   // files-only review where there is no diff to compute.
   const range = resolveDiffRange(commit, !!args.files?.length);
   const ref = afterRef(range); // post-diff ref that file_read / code_search operate on
+  const outsideCwd = countOutsideCwd(range, cwd);
+  const unreadable = unreadableTargets(range, targets, cwd);
+  if (unreadable.length) {
+    return `❌ Cannot read ${unreadable.join(", ")} at the reviewed range. Nothing was reviewed.`;
+  }
 
   // Whole-file mode splits files past SEGMENT_THRESHOLD lines into overlapping
   // line segments — each becomes its own review target (`path#start-end`) so a
@@ -447,6 +464,7 @@ async function startReviewUnlocked(
     mode,
     range,
     excludes,
+    outsideCwd,
     rubricSources: rubricSources(cwd),
     generatedAt: manifestTimestamp(),
   };
@@ -475,6 +493,7 @@ async function startReviewUnlocked(
 
   return [
     `Queued ${reviewTargets.length} target(s) for review — gordian-coder v${VERSION}, mode: ${mode}.`,
+    ...(outsideCwd ? [`⚠️ ${outsideNote(outsideCwd)}`] : []),
     ...sizeWarning,
     ...preview,
     "",

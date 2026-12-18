@@ -67,7 +67,7 @@ function changedFilesByCommit(cwd: string, hashes: string[]): Map<string, string
   const byHash = new Map<string, string[]>();
   if (!hashes.length) return byHash;
   const out = sh(
-    ["git", "-c", "core.quotepath=false", "show", "--format=%x1e%H", "--name-only", ...hashes],
+    ["git", "-c", "core.quotepath=false", "show", "--format=%x1e%H", "--name-only", "--relative", ...hashes],
     cwd
   ).stdout;
   for (const record of out.split("\x1e")) {

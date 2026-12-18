@@ -364,6 +364,7 @@ export interface ManifestMeta {
   mode: string;
   range: string | null;
   excludes: string[];
+  outsideCwd?: number; // changed files above the review folder, not reviewed
   rubricSources?: Record<string, string>; // category → rule file | "built-in defaults"
   generatedAt?: string; // UTC timestamp recorded in the body (filename stays date-free)
 }
@@ -377,6 +378,7 @@ function contextLines(targets: string[], meta: ManifestMeta, filesHeading: strin
     `- Mode: ${meta.mode}`,
     `- Range: ${meta.range ?? "— (working tree)"}`,
     `- Excludes: ${meta.excludes.length ? meta.excludes.join(", ") : "none"}`,
+    ...(meta.outsideCwd ? [`- Outside this folder (not reviewed): ${meta.outsideCwd} changed file(s)`] : []),
     ...(meta.rubricSources
       ? [
           `- Rubric: ${Object.entries(meta.rubricSources)

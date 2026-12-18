@@ -14,7 +14,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, relative } from "node:path";
 import { z } from "zod";
 import { loadConfig } from "../config";
-import { afterRef, listFilesAt } from "../tools/read";
+import { afterRef, listFilesAt, readFileAt } from "../tools/read";
 import { RUNS_DIR } from "./artifact";
 
 export const CommitSpec = z.union([
@@ -98,12 +98,41 @@ function git(args: string[], cwd: string): string {
   return proc.stdout.toString();
 }
 
-/** Repo-relative file paths changed in `range`. */
+/** Files changed in `range` under `cwd`, as cwd-relative paths. `--relative`
+ * matters when cwd is below the git root: a root-relative name matches no
+ * pathspec or `ref:./path` read from here, so the review saw empty files. */
 export function gitDiffFiles(range: string, cwd: string = process.cwd()): string[] {
-  return git(["diff", "--name-only", range], cwd)
+  return git(["diff", "--name-only", "--relative", range], cwd)
     .split("\n")
     .map((s) => s.trim())
     .filter(Boolean);
+}
+
+/** How many files `range` changed outside `cwd` — dropped by `--relative`, so
+ * the run has to say so. 0 without a range or a readable repository. */
+export function countOutsideCwd(range: string | null, cwd: string): number {
+  if (!range) return 0;
+  try {
+    const all = git(["diff", "--name-only", range], cwd).split("\n").filter(Boolean);
+    return all.length - gitDiffFiles(range, cwd).length;
+  } catch {
+    return 0;
+  }
+}
+
+export function outsideNote(count: number): string {
+  return (
+    `Not part of this run: ${count} changed file(s) outside this folder. The files under review ` +
+    `are unaffected, review them as usual; tell the user to run from the git root to cover the rest.`
+  );
+}
+
+/** Diff-review targets with neither a diff nor readable content: a reviewer
+ * would submit zero findings and the gate would pass on code nobody saw. */
+export function unreadableTargets(range: string | null, targets: string[], cwd: string): string[] {
+  if (!range) return [];
+  const diffs = buildDiffMap(range, targets, cwd);
+  return targets.filter((f) => !diffs[f] && readFileAt(cwd, afterRef(range), f) === null);
 }
 
 /** Split a `git diff` output into per-file chunks, keyed by the wanted paths. */
@@ -133,7 +162,7 @@ export function buildDiffMap(
 ): Record<string, string> {
   try {
     return parseDiffPerFile(
-      git(["diff", range ?? "HEAD", "--", ...files], cwd),
+      git(["diff", "--relative", range ?? "HEAD", "--", ...files], cwd),
       new Set(files)
     );
   } catch {
