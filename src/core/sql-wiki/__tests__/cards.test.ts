@@ -95,7 +95,7 @@ describe("cards", () => {
     describeDoc(out, doc, "페이지 조회");
     collect({});
     expect(read(`${doc}.md`)).toContain("## 카드");
-    fs.writeFileSync(path.join(out, `${doc}.md`), read(`${doc}.md`).replace('reference: "recommended"', 'reference: "caution"'));
+    fs.writeFileSync(path.join(out, `${doc}.md`), read(`${doc}.md`).replace("type: SQL\n", "type: SQL\nreview: caution\n"));
     collect({});
     expect(read(`${doc}.md`)).not.toContain("## 카드");
   });
