@@ -8,6 +8,7 @@ import { tool } from "@opencode-ai/plugin";
 import { VERSION } from "../../version";
 import { createModules, type CommandBeforeHook } from "./modules";
 import { mergeSystemPrompts } from "./system-merge";
+import { createJavaEditGuard } from "../../core/java-edit-guard";
 import {
   recordCall,
   shouldSuppressRepeatOutput,
@@ -29,6 +30,7 @@ const OpenCodeAdapter: Plugin = async (input) => {
   // Feature modules come from the registry (modules.ts) — register new
   // modules there; this file stays untouched.
   const modules = createModules(input);
+  const javaEditGuard = createJavaEditGuard(input.directory);
 
   const moduleTools = Object.assign({}, ...modules.map((m) => m.tools));
   const moduleTransforms = modules
@@ -87,6 +89,7 @@ const OpenCodeAdapter: Plugin = async (input) => {
     "tool.execute.before": async (hookInput, output) => {
       const sessionID = hookInput.sessionID ?? "";
       recordCall(sessionID, hookInput.tool, output.args);
+      javaEditGuard.before(hookInput.callID ?? "", hookInput.tool, (output.args ?? {}) as Record<string, unknown>);
       const budget = beforeReviewToolCall(sessionID, hookInput.tool);
       if (!budget.allow) {
         if (budget.abort) await abortSession(sessionID);
@@ -133,6 +136,8 @@ const OpenCodeAdapter: Plugin = async (input) => {
       ) {
         hookOutput.output = `${hookOutput.output}\n${loopNotice(hookInput.sessionID ?? "")} STOP calling this control tool; its state is already terminal/unchanged.`;
       }
+      const javaNote = javaEditGuard.after(hookInput.callID ?? "", hookInput.tool);
+      if (javaNote) hookOutput.output = `${hookOutput.output}\n${javaNote}`;
       const budget = afterReviewToolCall(hookInput.sessionID ?? "", hookInput.tool);
       if (!budget.allow && budget.message) {
         hookOutput.output = `${hookOutput.output}\n⚠️ ${budget.message}`;

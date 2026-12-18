@@ -288,3 +288,32 @@ describe("OpenCode command hook", () => {
     expect(out.parts[0].text).toContain("Do NOT call f_log_plan");
   });
 });
+
+describe("OpenCode Java edit guard", () => {
+  const edit = async (directory: string, after: string, tool = "edit") => {
+    const hooks = await adapterHooks(directory);
+    const file = join(directory, "A.java");
+    const args = { filePath: file };
+    await hooks["tool.execute.before"]!({ sessionID: "java-guard", tool, callID: "j1" }, { args });
+    writeFileSync(file, after);
+    const result = { title: tool, output: "Edit applied successfully.", metadata: {} };
+    await hooks["tool.execute.after"]!({ sessionID: "java-guard", tool, callID: "j1" }, result);
+    return result.output;
+  };
+
+  test("appends a warning to the edit result when the edit breaks a Java file", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "f-java-guard-"));
+    tmps.push(directory);
+    writeFileSync(join(directory, "A.java"), "class A {\n  int x = 1;\n}\n");
+    const out = await edit(directory, "class A {\n  int x = 1\n}\n");
+    expect(out).toContain("Edit applied successfully.");
+    expect(out).toContain("A.java no longer parses as Java");
+  });
+
+  test("leaves the result alone when the edited Java still parses", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "f-java-guard-"));
+    tmps.push(directory);
+    writeFileSync(join(directory, "A.java"), "class A {\n  int x = 1;\n}\n");
+    expect(await edit(directory, "class A {\n  int x = 2;\n}\n")).toBe("Edit applied successfully.");
+  });
+});
