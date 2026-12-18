@@ -82,6 +82,24 @@ describe("cards", () => {
     expect(fs.existsSync(path.join(out, "cards/select/offset-page"))).toBe(false);
   });
 
+  test("an SQL doc links to its card, keeps the link on a rerun, and loses it with the card", () => {
+    collect({ "postgres/A": PAGE("pa", "t1"), "oracle/B": PAGE("pb", "t2") });
+    const doc = "shop/shop-online/postgres/A/pa";
+    expect(read(`${doc}.md`)).toContain("## 카드");
+    expect(read(`${doc}.md`)).toContain("(../../../../cards/select/offset-page/offset-page.md)");
+    expect(read(`${doc}.md`).indexOf("## 카드")).toBeLessThan(read(`${doc}.md`).indexOf("## 메모"));
+    const before = fs.statSync(path.join(out, `${doc}.md`)).mtimeMs;
+    Bun.sleepSync(20);
+    collect({});
+    expect(fs.statSync(path.join(out, `${doc}.md`)).mtimeMs).toBe(before);
+    describeDoc(out, doc, "페이지 조회");
+    collect({});
+    expect(read(`${doc}.md`)).toContain("## 카드");
+    fs.writeFileSync(path.join(out, `${doc}.md`), read(`${doc}.md`).replace('reference: "recommended"', 'reference: "caution"'));
+    collect({});
+    expect(read(`${doc}.md`)).not.toContain("## 카드");
+  });
+
   test("a described statement shows its description in the card", () => {
     collect({ "postgres/A": PAGE("pa", "t1"), "oracle/B": PAGE("pb", "t2") });
     describeDoc(out, "shop/shop-online/postgres/A/pa", "목록을 페이지로 나눠 조회한다");

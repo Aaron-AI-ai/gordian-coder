@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import cardTypes from "./card-types.json";
-import { docBody, docFacts, href, sqlDocs, writeAtomic } from "./docs";
+import { docBody, docFacts, href, setCardLink, sqlDocs, writeAtomic } from "./docs";
 
 interface CardType {
   id: string;
@@ -153,6 +153,7 @@ const same = (file: string, text: string): boolean => fs.existsSync(file) && fs.
 /** Writes `cards/` from the SQL docs; only cards whose cases changed are rewritten. */
 export function writeCards(outDir: string): { cards: number; undecided: string[] } {
   const made: Array<{ type: string; when: string; count: number; undecided: boolean }> = [];
+  const linked = new Map<string, string>();
   for (const [type, cases] of [...collect(outDir)].sort()) {
     if (statements(cases) < MIN_CASES) continue;
     const when = TYPES.find((t) => t.id === type)?.when ?? "그 밖";
@@ -164,6 +165,10 @@ export function writeCards(outDir: string): { cards: number; undecided: string[]
     const refsFile = path.join(path.dirname(file), "references", "cases.md");
     if (!same(refsFile, refs)) writeAtomic(refsFile, refs);
     made.push({ type, when, count: statements(cases), undecided: undecided(tail) });
+    for (const c of cases) {
+      const target = cardFile(outDir, type);
+      linked.set(c.key, `<!-- gdc:cardlink -->\n## 카드\n\n- [${type}](${href(path.join(outDir, `${c.key}.md`), target)}) - ${when}\n<!-- /gdc:cardlink -->`);
+    }
   }
 
   // A card that lost its cases: dropped if nobody chose a standard, else kept and marked.
@@ -183,6 +188,7 @@ export function writeCards(outDir: string): { cards: number; undecided: string[]
     const body = ["---", "type: SQL Card Index", 'title: "카드"', "---", "", "# 카드", "", ...made.map(line), ""].join("\n");
     if (!same(index, body)) writeAtomic(index, body);
   }
+  for (const key of sqlDocs(outDir)) setCardLink(outDir, key, linked.get(key) ?? "");
   patchRoot(outDir, made, index);
   return { cards: made.length, undecided: made.filter((m) => m.undecided).map((m) => m.type) };
 }

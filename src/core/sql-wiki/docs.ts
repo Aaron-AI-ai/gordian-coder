@@ -246,6 +246,19 @@ function dbmsOf(s: Statement, source: XmlSource, fallback: string): string {
   return oracle === postgres ? fallback : oracle ? "oracle" : "postgresql";
 }
 
+/** The link to the card of this SQL; written by `writeCards`, kept by every rerun. */
+const CARD_LINK = /<!-- gdc:cardlink -->[\s\S]*?<!-- \/gdc:cardlink -->\n?\n?/;
+
+export function setCardLink(outDir: string, key: string, block: string): void {
+  const file = docFile(outDir, key);
+  const text = readIf(file)?.replace(/\r\n/g, "\n");
+  if (text === undefined) return;
+  const cleaned = text.replace(CARD_LINK, "");
+  const at = cleaned.search(/^## (주의|메모)[ \t]*$/m);
+  const next = block && at >= 0 ? `${cleaned.slice(0, at)}${block}\n\n${cleaned.slice(at)}` : cleaned;
+  if (next !== text) writeAtomic(file, next);
+}
+
 function render(entry: Entry, scan: Scan, outDir: string, old: ReturnType<typeof readDoc>, updated: string): string {
   const { key, statement: s, source } = entry;
   const hash = hashOf(s);
@@ -312,6 +325,7 @@ function render(entry: Entry, scan: Scan, outDir: string, old: ReturnType<typeof
     "",
     ...(entry.usages.length ? usageLines(entry.usages, scan, outDir, key) : ["- 사용처 없음"]),
     "",
+    ...(CARD_LINK.exec(old.raw ?? "")?.[0] ? [CARD_LINK.exec(old.raw ?? "")![0].replace(/\n+$/, ""), ""] : []),
     ...section("주의", cautions.map((w) => `> [!warning] ${cell(w)}\n`)),
     MEMO,
     "",
