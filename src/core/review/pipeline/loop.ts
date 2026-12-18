@@ -14,7 +14,7 @@
  */
 
 import { isAbsolute, join } from "node:path";
-import { REQUIRED_CATEGORIES, SubmitSchema, coverage, degenerateReason, fixAddsThrow, describeScripts, reportScriptWarning, strayScript, verdict, type Finding, type Severity,
+import { REQUIRED_CATEGORIES, SubmitSchema, applyPreexisting, coverage, degenerateReason, fixAddsThrow, describeScripts, reportScriptWarning, strayScript, verdict, type Finding, type Severity,
   dedupeFindings, hasFix,
 } from "../contract";
 
@@ -296,7 +296,8 @@ export async function submitReview(payload: unknown, sessionId: string): Promise
   // an unexpected script (e.g. Chinese text in a Korean review) — small-model
   // glitches. Bounce for a rewrite while the cap allows; past it, keep the
   // clean findings and continue.
-  let findings = parsed.data.findings;
+  // Diff review is the only mode with a pre-change side to speak of.
+  let findings = applyPreexisting(parsed.data.findings, st.wholeFile ? undefined : st.diffMap[realFile], st.language);
   const degenerate = findings
     .map((f) => ({ f, reason: degenerateReason(f, st.language) }))
     .filter((d) => d.reason);

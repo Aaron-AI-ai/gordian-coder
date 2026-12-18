@@ -57,6 +57,9 @@ export const FindingSchema = z.object({
   // analyzer, "merged" rows are an fcq hit the reviewer followed up on the
   // same line. Reviewer submissions carry no tag — absent means AI.
   source: z.enum(["ai", "fcq", "merged"]).optional(),
+  // Diff review only: a blocker the change did not introduce. Reported, but
+  // never counted against failOn. See applyPreexisting.
+  preexisting: z.boolean().optional(),
 });
 
 export type Finding = z.infer<typeof FindingSchema>;
@@ -297,8 +300,48 @@ export function verdict(
   findings: readonly Finding[],
   failOn: Severity
 ): { pass: boolean; failing: number } {
-  const failing = findings.filter((f) => atLeast(f.severity, failOn)).length;
+  const failing = findings.filter((f) => !f.preexisting && atLeast(f.severity, failOn)).length;
   return { pass: failing === 0, failing };
+}
+
+/** New-side line numbers a unified diff shows (`+` and context rows). */
+export function shownLines(diff: string): Set<number> {
+  return newSideLines(diff, /^[+ ]/);
+}
+
+/** New-side line numbers of the `+` rows in a unified diff. */
+export function addedLines(diff: string): Set<number> {
+  return newSideLines(diff, /^\+/);
+}
+
+function newSideLines(diff: string, wanted: RegExp): Set<number> {
+  const out = new Set<number>();
+  let line = 0;
+  for (const row of diff.split("\n")) {
+    const hunk = /^@@ -\S+ \+(\d+)/.exec(row);
+    if (hunk) line = Number(hunk[1]);
+    else if (line && /^[+ ]/.test(row)) {
+      if (wanted.test(row)) out.add(line);
+      line++;
+    }
+  }
+  return out;
+}
+
+/**
+ * Enforce the pre-existing rule instead of trusting the flag. Without a diff
+ * (whole/segment review) it means nothing; on an added line it is wrong; below
+ * blocker the finding is out of scope and dropped.
+ */
+export function applyPreexisting(findings: readonly Finding[], diff: string | undefined, language: string): Finding[] {
+  const added = diff ? addedLines(diff) : undefined;
+  const tag = language.toLowerCase().startsWith("ko") ? "[기존] " : "[pre-existing] ";
+  return findings.flatMap((f) => {
+    if (!f.preexisting) return [f];
+    if (!added || (f.line !== undefined && added.has(f.line))) return [{ ...f, preexisting: undefined }];
+    if (f.severity !== "blocker") return [];
+    return [f.message.startsWith(tag) ? f : { ...f, message: tag + f.message }];
+  });
 }
 
 /**

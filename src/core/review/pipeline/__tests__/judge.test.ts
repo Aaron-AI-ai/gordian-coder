@@ -154,6 +154,19 @@ async function bigDiffRun() {
   return { d, meta };
 }
 
+describe("findings outside the diff hunks", () => {
+  it("gives the judge the source around them and says not to refute them for it", async () => {
+    const { d, meta } = await bigDiffRun();
+    const review = reviewResult("big.ts");
+    review.findings = [{ ...review.findings[0]!, file: "big.ts", line: 10 }];
+    await writeFileReview(meta.runId, review, "# a", d);
+
+    const out = judgeContext(meta.runId, "big.ts", d);
+    expect(out).toContain("const v9 = 9;"); // line 10, far from the hunk at 1501
+    expect(out).toContain("a blocker that predates this change");
+  });
+});
+
 /** 3000줄짜리 파일을 가진 whole-file 런. */
 async function bigRun() {
   const d = gitRepo();

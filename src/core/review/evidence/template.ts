@@ -45,6 +45,18 @@ A defect inside test code that weakens what the test verifies (a swallowed
 assertion failure, a missing or always-true assertion, a test that cannot
 fail) gets category "tests", not "correctness".
 
+### Severity
+- blocker: outage, data corruption or auth bypass regardless of input
+- major: wrong behaviour under realistic conditions (concurrency, transaction, unhandled branch)
+- minor: rare edge case or maintenance cost
+- nit: no effect on behaviour
+
+### Consumer side of new values
+When the code adds a type, enum value, event, message or status that another
+file receives, find that consumer with code_search (switch, router, handler
+map) before judging, and report it if the new value is silently ignored there.
+One search is enough; skip this when nothing new crosses a file boundary.
+
 ### Related Code and Change History
 The <review_evidence> block is collected deterministically to help you review
 dependencies, callers, tests, and regression risk even with limited reasoning.
@@ -112,7 +124,12 @@ export function targetVars(
 ): Pick<TemplateVars, "review_instruction" | "review_target" | "review_action"> {
   if (kind === "diff") {
     return {
-      review_instruction: "Review the change in <current_file_diff> against the checklist.",
+      review_instruction:
+        "Review the change in <current_file_diff> against the checklist. Report only problems " +
+        "this change introduces or activates (an unchanged line the change now breaks counts). " +
+        "For a problem that already existed: report it only if it is a blocker, with " +
+        "`preexisting: true`; otherwise leave it out. Static-analysis violations listed in " +
+        "review_evidence are reported as instructed there, regardless of this rule.",
       review_target: `<current_file_diff>\n${content}\n</current_file_diff>`,
       review_action: "review the code changes in <current_file_diff>",
     };

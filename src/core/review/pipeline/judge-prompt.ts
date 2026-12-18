@@ -9,6 +9,7 @@
  * only partly saw is worse than no judge.
  */
 
+import { shownLines } from "../contract";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type Finding } from "../contract";
@@ -27,6 +28,11 @@ import {
   type JudgeTerminal,
   type JudgeTruncation,
 } from "./judge-store";
+
+const DIFF_SCOPE_NOTE =
+  "A defect in unchanged code that this change did not cause is not a coverage gap. " +
+  "The reviewer may report a blocker that predates this change: verify it against its source " +
+  "excerpt and do not refute it for being outside the diff.";
 
 /** Cap on the change excerpt embedded in the judge context. */
 const JUDGE_DIFF_MAX_BYTES = 10_000;
@@ -224,6 +230,8 @@ export function changeExcerpt(
   // Lines the base shows; null when it shows none (diff base, or no base).
   let shown: { start: number; end: number } | null = null;
   let needsWindows = false;
+  // New-side lines an intact diff shows; findings elsewhere need their own window.
+  let diffShown: Set<number> | null = null;
 
   if (meta.range && !meta.whole) {
     const diff = buildDiffMap(meta.range, [file], cwd)[file] ?? "";
@@ -232,6 +240,7 @@ export function changeExcerpt(
       base = needsWindows
         ? `${sliceBytes(diff, JUDGE_DIFF_MAX_BYTES)}\n… (diff truncated)`
         : diff;
+      if (!needsWindows) diffShown = shownLines(diff);
     }
   }
 
@@ -280,9 +289,10 @@ export function changeExcerpt(
   // needs its own window — otherwise the judge refutes it against absence. A
   // truncated diff has no reliable line coverage, so there every anchored
   // finding receives a window; an intact diff base returns as-is.
-  const outside = (line: number): boolean => !shown || line < shown.start || line > shown.end;
+  const outside = (line: number): boolean =>
+    diffShown ? !diffShown.has(line) && line <= totalLines : !shown || line < shown.start || line > shown.end;
   const hiddenLines =
-    shown || needsWindows
+    shown || needsWindows || diffShown
       ? findings
           .map((finding) => finding.line)
           .filter((line): line is number => line !== undefined && outside(line))
@@ -343,6 +353,8 @@ export function changeExcerpt(
       ({ text: excerpt, count } = assemble("", anchored));
     }
   }
+  // The windows are extra evidence on an intact diff: never worth failing the file for.
+  if (byteLen(excerpt) > JUDGE_CHANGE_MAX_BYTES && diffShown) return base;
   if (byteLen(excerpt) > JUDGE_CHANGE_MAX_BYTES) {
     return contextOverflow(
       `${count} merged finding window(s) plus the base exceed ${JUDGE_CHANGE_MAX_BYTES} bytes`
@@ -498,6 +510,7 @@ export function buildJudgePrompt(
         ]
       : []),
     `### The change under review`,
+    ...(meta.range && !meta.whole ? [DIFF_SCOPE_NOTE] : []),
     excerpt,
     ``,
     `### The submitted review (findings to judge, by index)`,
@@ -789,7 +802,7 @@ function coveragePrompt(
     meta.range && !meta.whole ? (buildDiffMap(meta.range, [result.file], cwd)[result.file] ?? "") : "";
 
   const wholeHeading = diff
-    ? [`### The change under review (diff)`]
+    ? [`### The change under review (diff)`, DIFF_SCOPE_NOTE]
     : range
       ? [`### The file under review (lines ${lo}-${hi} of ${totalLines} — this unit's segment)`]
       : [`### The file under review (${totalLines} lines)`];

@@ -438,6 +438,10 @@ export function createReviewModule(input: PluginInput): {
               .string()
               .optional()
               .describe("Deprecated — send asIs/toBe instead; an AS-IS/TO-BE string still parses"),
+            preexisting: z
+              .boolean()
+              .optional()
+              .describe("Diff review only: true for a blocker this change did not introduce"),
           })
         )
         .describe("Issues found (may be empty)"),
