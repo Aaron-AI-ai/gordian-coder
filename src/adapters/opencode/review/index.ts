@@ -82,10 +82,28 @@ const MAX_TRACKED = 256;
 
 /** `--output=<path>` from the raw `/f-review` arguments (quotes stripped). */
 export function commandOutputArg(raw: string): string | undefined {
+  return flagValue(raw, "output");
+}
+
+function flagValue(raw: string, name: string): string | undefined {
   // `opencode run --command f-review -- "<args>"` hands the whole string over
   // still quoted, so a bare value must stop at a quote, not swallow it.
-  const m = /(?:^|[\s"'])--output=(?:"([^"]*)"|'([^']*)'|([^\s"']+))/.exec(raw);
+  const m = new RegExp(`(?:^|[\\s"'])--${name}=(?:"([^"]*)"|'([^']*)'|([^\\s"']+))`).exec(raw);
   return m ? (m[1] ?? m[2] ?? m[3]) : undefined;
+}
+
+/** The commit the user typed: `--from/--to`, else the first bare word once the
+ * flags and their values are gone. The model sometimes drops it from
+ * f_review_plan, and the plan then silently reviews the latest commit. */
+export function commandCommitArgs(raw: string): { commit?: string; from?: string; to?: string } {
+  const from = flagValue(raw, "from");
+  if (from) return { from, to: flagValue(raw, "to") };
+  const bare = raw
+    .replace(/--[\w-]+=(?:"[^"]*"|'[^']*'|[^\s"']+)/g, " ")
+    .replace(/["']/g, " ")
+    .split(/\s+/)
+    .find((word) => word && !word.startsWith("--"));
+  return bare ? { commit: bare } : {};
 }
 
 /** OpenCode built-ins that can reach files outside the review tools' deny list. */
@@ -111,6 +129,7 @@ export function createReviewModule(input: PluginInput): {
   // `output` argument from f_review_plan (and re-plan to "fix" it), sending
   // the report to the default path. The command line is the source of truth.
   const commandOutputs = new Map<string, string>();
+  const commandCommits = new Map<string, { commit?: string; from?: string; to?: string }>();
   const joinMisses = new Map<string, number>();
   // /f-review orchestrator sessions: their host tools (bash/read/grep) are
   // gated too — one orchestrator browsed .fico/f-review/runs and finalized
@@ -130,6 +149,7 @@ export function createReviewModule(input: PluginInput): {
     const out = commandOutputArg(raw);
     dbg("command", `/${command} session=${sessionID} --output=${out ?? "(none)"}`);
     if (out) remember(commandOutputs, sessionID, out);
+    remember(commandCommits, sessionID, commandCommitArgs(raw));
   };
 
   const f_review_context = tool({
@@ -242,7 +262,11 @@ export function createReviewModule(input: PluginInput): {
     async execute(args, ctx) {
       const fallback = args.output ? undefined : commandOutputs.get(ctx.sessionID);
       if (fallback) dbg("command", `f_review_plan had no output; using the command's --output=${fallback}`);
-      return planReview({ ...args, output: args.output ?? fallback }, cwd, ctx.sessionID);
+      // Same for the commit: without it the plan reviews HEAD~1..HEAD, a
+      // different change than the one asked for, and the gate passes on it.
+      const typed = !args.commit && !args.from && !args.files?.length ? commandCommits.get(ctx.sessionID) : undefined;
+      if (typed?.commit || typed?.from) dbg("command", `f_review_plan had no commit; using the command's ${JSON.stringify(typed)}`);
+      return planReview({ ...args, ...typed, output: args.output ?? fallback }, cwd, ctx.sessionID);
     },
   });
 

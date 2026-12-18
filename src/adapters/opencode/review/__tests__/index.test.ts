@@ -13,7 +13,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PluginInput } from "@opencode-ai/plugin";
-import { JOIN_MISS_LIMIT, commandOutputArg, createReviewModule } from "../index";
+import { JOIN_MISS_LIMIT, commandCommitArgs, commandOutputArg, createReviewModule } from "../index";
 import {
   REVIEWER_AGENT_NAME,
   REVIEWER_AGENT_PERMISSION,
@@ -49,6 +49,16 @@ function gitRepo(): string {
   writeFileSync(join(d, "b.ts"), "export const b = 2;\n");
   sh(["git", "add", "-A"]);
   sh(["git", "commit", "-qm", "init"]);
+  return d;
+}
+
+function threeCommitRepo(): string {
+  const d = gitRepo();
+  for (const v of ["2", "3"]) {
+    writeFileSync(join(d, "a.ts"), `export const a = ${v};\n`);
+    Bun.spawnSync(["git", "commit", "-qam", v], { cwd: d });
+  }
+  Bun.spawnSync(["git", "tag", "first", "HEAD~1"], { cwd: d }); // not the latest commit
   return d;
 }
 
@@ -746,6 +756,40 @@ describe("tool-argument omission defenses", () => {
     // Live `opencode run --command` passes the argument string still quoted.
     expect(commandOutputArg('"--files=A.java --whole --output=.fico/r.md"')).toBe(".fico/r.md");
     expect(commandOutputArg('"--output=.fico/r.md --whole"')).toBe(".fico/r.md");
+  });
+
+  it("parses the commit from raw command arguments", () => {
+    expect(commandCommitArgs("case-11 --output=r.md")).toEqual({ commit: "case-11" });
+    expect(commandCommitArgs('"abc123 --judge --background=\"fix the bug\" --output=r.md"')).toEqual({ commit: "abc123" });
+    expect(commandCommitArgs("A..B --whole")).toEqual({ commit: "A..B" });
+    expect(commandCommitArgs("--from=A --to=B")).toEqual({ from: "A", to: "B" });
+    expect(commandCommitArgs("--files=a.ts,b.ts --whole")).toEqual({});
+    expect(commandCommitArgs("")).toEqual({});
+  });
+
+  it("f_review_plan reviews the command's commit when the model drops it", async () => {
+    const d = threeCommitRepo();
+    const { mod } = moduleFor(d);
+    await mod.commandBefore(
+      { command: REVIEW_COMMAND_NAME, sessionID: SESSION, arguments: "first --output=eval/r.md" },
+      { parts: [] }
+    );
+    const msg = (await mod.tools.f_review_plan.execute({} as never, ctx)) as string;
+    const runId = /Run created: (\S+)/.exec(msg)![1];
+    const { loadRun } = await import("../../../../core/review/pipeline/artifact");
+    const first = Bun.spawnSync(["git", "rev-parse", "first"], { cwd: d }).stdout.toString().trim();
+    expect(loadRun(runId, d)?.range).toMatch(new RegExp(`\\.\\.${first}$`));
+  });
+
+  it("f_review_plan keeps a commit the model did pass", async () => {
+    const d = threeCommitRepo();
+    const { mod } = moduleFor(d);
+    await mod.commandBefore(
+      { command: REVIEW_COMMAND_NAME, sessionID: SESSION, arguments: "first" },
+      { parts: [] }
+    );
+    const msg = (await mod.tools.f_review_plan.execute({ commit: "HEAD" } as never, ctx)) as string;
+    expect(msg).toContain("Run created");
   });
 
   it("f_review_plan falls back to the command's --output when the model drops it", async () => {
