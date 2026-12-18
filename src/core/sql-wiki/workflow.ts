@@ -13,6 +13,7 @@ import { SQL_WIKI_SKILL_NAME } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
 import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
+import { writeCards } from "./cards";
 import { type Entry, markRemoved, planEntries, writeEntries, writeIndexes } from "./docs";
 import { type Scan, projectIds, scanTarget } from "./scan";
 import { type DocInput, type Run, UNIT_TOOL, endRun, pendingOf, refusedTask, saveDocs, startRun, statusAgain, workText } from "./units";
@@ -88,6 +89,7 @@ export interface SqlWikiSession {
   removed: string[];
   run?: Run;
   seen: { left?: string };
+  cards?: { cards: number; undecided: string[] };
 }
 
 export interface SqlWikiStageInput {
@@ -221,13 +223,15 @@ function step(session: SqlWikiSession, lead: string, self = false): string {
   session.stage = left.length > 0 ? "describe" : "report";
   if (left.length > 0) return `${lead}\n\n${renderStageGuide(session.stage)}\n\n${workText(session.run!, STAGE_TOOL, self)}`;
   writeIndexes(session.outDir);
-  return `${lead}\n\n${renderStageGuide(session.stage)}`;
+  session.cards = writeCards(session.outDir);
+  return `${lead}\n\n${renderStageGuide(session.stage)}\n\n카드 ${session.cards.cards}개를 만들었다. 표준 미정 ${session.cards.undecided.length}개는 루트 index.md에 모아 두었다.`;
 }
 
 function approve(session: SqlWikiSession): string {
   writeEntries(session.scan!, session.entries, session.outDir);
   markRemoved(session.removed, session.outDir);
   writeIndexes(session.outDir);
+  session.cards = writeCards(session.outDir);
   session.run = {
     wiki: session.outDir,
     mode: "describe",
@@ -257,6 +261,7 @@ function writeReport(session: SqlWikiSession, summary: string): string {
     `- 출력: ${session.outDir}`,
     `- XML: ${session.scan!.sources.length}개, statement: ${session.entries.length}개`,
     `- 설명: 전체 ${session.run!.keys.length}, 남음 ${pendingOf(session.run!).length}`,
+    `- 카드: ${session.cards?.cards ?? 0}개 (표준 미정 ${session.cards?.undecided.length ?? 0}개). 표준은 카드의 \`## 표준\`에 사람이 적는다.`,
     `- 상세 설명이 필요하면: /f-sql-wiki-enrich <wiki 안의 폴더나 문서>`,
     "",
     ...keys("손 작성 문서가 있어 건너뜀", session.entries.filter((e) => e.status === "documented").map((e) => e.key)),

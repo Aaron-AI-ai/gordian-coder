@@ -11,6 +11,7 @@ import { SQL_WIKI_SKILL_NAME } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
 import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
+import { writeCards } from "./cards";
 import { docState, existingCategories, sqlDocs, writeIndexes } from "./docs";
 import { type DocInput, type Run, pendingOf, refusedTask, endRun, saveDocs, startRun, statusAgain, workText } from "./units";
 import { DEFAULT_OUT_DIR, configuredDir } from "./workflow";
@@ -157,6 +158,7 @@ function step(session: EnrichSession, lead: string, self = false): string {
   session.stage = left.length > 0 ? "describe" : "report";
   if (left.length === 0) {
     writeIndexes(session.run!.wiki);
+    writeCards(session.run!.wiki);
     return `${lead}\n\n${renderStageGuide(session.stage)}`;
   }
   const categories = existingCategories(session.run!.wiki).map((c) => `${c.domain}/${c.category} (${c.category_name})`);

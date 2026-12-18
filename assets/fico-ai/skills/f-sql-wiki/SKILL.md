@@ -25,6 +25,10 @@ If the user names a folder other than the default, tell them to set `sqlWiki.dir
 
 An interrupted run loses nothing: run the same command again and it continues with what is left.
 
+## Cards (collect, by code)
+
+At the end of the collect run the plugin groups the SQL documents into cards under `cards/<verb>/<type>/` (types: the plugin's `card-types.json`, no model involved). A card needs two or more statements, lists the cases per database (공통 / Oracle / PostgreSQL) and leaves `## 표준` for a person. Cards without a standard are listed in the root `index.md`. You do nothing for cards; do not edit them.
+
 ## Description (collect)
 
 One Korean sentence that says what the query does, in the words someone would search for: the business object, the condition and the action.

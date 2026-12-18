@@ -179,7 +179,7 @@ const yaml = (v: string): string => JSON.stringify(plainText(v).replace(/\s*\n\s
 const posix = (p: string): string => p.split(path.sep).join("/");
 
 /** A relative markdown link target from one file to another. */
-const href = (from: string, to: string): string => encodeURI(posix(path.relative(path.dirname(from), to))).replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/#/g, "%23");
+export const href = (from: string, to: string): string => encodeURI(posix(path.relative(path.dirname(from), to))).replace(/\(/g, "%28").replace(/\)/g, "%29").replace(/#/g, "%23");
 
 const tableFile = (outDir: string, name: string): string => path.join(outDir, "_tables", `${safeSegment(name)}.md`);
 
@@ -364,6 +364,12 @@ export function docState(outDir: string, key: string): { described: boolean; enr
   return { described: value(meta, "described_hash") === hash, enriched: value(meta, "enriched_hash") === hash, deprecated: value(meta, "status") === "deprecated" };
 }
 
+/** Frontmatter values of an SQL doc. */
+export function docFacts(outDir: string, key: string, names: string[]): Record<string, string> {
+  const meta = front(readDoc(docFile(outDir, key)).raw ?? "");
+  return Object.fromEntries(names.map((n) => [n, value(meta, n) ?? ""]));
+}
+
 /** The document as a model should read it: without the memo and the stored JSON. */
 export function docBody(outDir: string, key: string): { meta: Record<string, string>; body: string } {
   const raw = readDoc(docFile(outDir, key)).raw ?? "";
@@ -438,7 +444,8 @@ export function writeIndexes(outDir: string): void {
   const root = path.join(outDir, "index.md");
   if (ours(root, INDEX_MARK)) {
     const list = [...folders.keys()].sort().map((f) => `* [${f}](${href(root, path.join(outDir, f, "index.md"))}) - SQL ${folders.get(f)!.length}개`);
-    writeIfChanged(root, [HOME, "## 목록", "", ...list, ""].join("\n"));
+    const cards = /<!-- gdc:cards -->[\s\S]*?<!-- \/gdc:cards -->/.exec(readIf(root) ?? "")?.[0];
+    writeIfChanged(root, [HOME, "## 목록", "", ...list, "", ...(cards ? [cards, ""] : [])].join("\n"));
   }
 }
 
