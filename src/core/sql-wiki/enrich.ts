@@ -12,7 +12,7 @@ import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, plan
 import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
 import { docState, existingCategories, sqlDocs, writeIndexes } from "./docs";
-import { type DocInput, type Run, pendingOf, refusedTask, saveDocs, startRun, workText } from "./units";
+import { type DocInput, type Run, pendingOf, refusedTask, saveDocs, startRun, statusAgain, workText } from "./units";
 import { DEFAULT_OUT_DIR, configuredDir } from "./workflow";
 
 export { MAX_WAIT_CALLS };
@@ -70,6 +70,7 @@ export interface EnrichSession {
   userRepliedAt?: number;
   awaitingCalls: number;
   run?: Run;
+  seen: { left?: string };
 }
 
 export interface EnrichStageInput {
@@ -84,7 +85,7 @@ export interface EnrichStageInput {
 const sessions = new SessionStore<EnrichSession>(MAX_SESSIONS);
 
 export function startSession(sessionId: string, _request: string, cwd: string): EnrichSession {
-  return sessions.start(sessionId, { stage: "plan", cwd, awaitingCalls: 0 });
+  return sessions.start(sessionId, { stage: "plan", cwd, awaitingCalls: 0, seen: {} });
 }
 export const getSession = (sessionId: string): EnrichSession | undefined => sessions.get(sessionId);
 export function endSession(sessionId: string): void {
@@ -180,7 +181,7 @@ export function completeStage(sessionId: string, input: EnrichStageInput): strin
         approve: () => approve(session),
       });
     case "describe": {
-      if (!input.docs?.length) return step(session, "Status.", input.self);
+      if (!input.docs?.length) return statusAgain(session.seen, session.run!, input.self === true, STAGE_TOOL) ?? step(session, "Status.", input.self);
       const { saved, problems } = saveDocs(session.run!, input.docs);
       if (!saved) return `Rejected: fix these and send them again.\n${problems.join("\n")}`;
       return step(session, [`Saved ${saved}.`, ...(problems.length ? ["Not saved:", ...problems] : [])].join("\n"), input.self);

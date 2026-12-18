@@ -14,7 +14,7 @@ export const WORKER_AGENT = "f-sql-wiki-worker";
 export const UNIT_TOOL = "f_sql_wiki_unit";
 export const PARALLEL = 4;
 export const LIMITS: Record<Mode, { size: number; chars: number }> = {
-  describe: { size: 40, chars: 30_000 },
+  describe: { size: 20, chars: 15_000 },
   enrich: { size: 10, chars: 20_000 },
 };
 
@@ -47,7 +47,13 @@ export function pendingOf(run: Run): string[] {
   });
 }
 
-const size = (run: Run, key: string): number => docBody(run.wiki, key).body.length;
+/** What a model needs of a document: no link targets. */
+const readable = (run: Run, key: string): { meta: Record<string, string>; body: string } => {
+  const { meta, body } = docBody(run.wiki, key);
+  return { meta, body: body.replace(/ \[열기\]\([^)]*\)/g, "").replace(/\]\([^)\s]*\.md\)/g, "]") };
+};
+
+const size = (run: Run, key: string): number => readable(run, key).body.length;
 
 /** Keys in order (so an XML's statements sit together), packed up to the mode's limits. */
 export function unitsOf(run: Run, keys: string[]): string[][] {
@@ -71,7 +77,7 @@ export function unitsOf(run: Run, keys: string[]): string[][] {
 export function renderItems(run: Run, keys: string[]): string {
   return keys
     .map((key) => {
-      const { meta, body } = docBody(run.wiki, key);
+      const { meta, body } = readable(run, key);
       return [`### ${key}`, `kind: ${meta.query_type}; dbms: ${meta.dbms}; parameter: ${meta.parameter_type || "-"}; result: ${meta.result_type || "-"}`, body].join("\n");
     })
     .join("\n\n");
@@ -92,6 +98,19 @@ export function workText(run: Run, stageTool: string, self = false): string {
     "",
     ...units.map((unit, i) => `unit ${i + 1}: ${unit.join(", ")}`),
   ].join("\n");
+}
+
+/**
+ * A call without docs is a status check. Asking again when nothing changed is a model looping,
+ * and only a `Rejected` result is counted by the loop guard.
+ */
+export function statusAgain(seen: { left?: string }, run: Run, self: boolean, stageTool: string): string | null {
+  const now = `${pendingOf(run).length}:${self}`;
+  const same = seen.left === now;
+  seen.left = now;
+  if (!same) return null;
+  const first = unitsOf(run, pendingOf(run))[0] ?? [];
+  return `Rejected: no \`docs\` were sent and nothing changed since the last result. Send ${stageTool} with stage "describe" and \`docs\` for these keys (or start the subagents named above):\n${first.join("\n")}`;
 }
 
 const DETAIL = ["domain", "category", "category_name", "purpose", "search_when"] as const;

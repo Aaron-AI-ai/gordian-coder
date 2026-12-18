@@ -15,7 +15,7 @@ import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
 import { type Entry, markRemoved, planEntries, writeEntries, writeIndexes } from "./docs";
 import { type Scan, projectIds, scanTarget } from "./scan";
-import { type DocInput, type Run, UNIT_TOOL, pendingOf, refusedTask, saveDocs, startRun, workText } from "./units";
+import { type DocInput, type Run, UNIT_TOOL, pendingOf, refusedTask, saveDocs, startRun, statusAgain, workText } from "./units";
 
 export { SQL_WIKI_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS, UNIT_TOOL };
 
@@ -87,6 +87,7 @@ export interface SqlWikiSession {
   entries: Entry[];
   removed: string[];
   run?: Run;
+  seen: { left?: string };
 }
 
 export interface SqlWikiStageInput {
@@ -102,7 +103,7 @@ export interface SqlWikiStageInput {
 const sessions = new SessionStore<SqlWikiSession>(MAX_SESSIONS);
 
 export function startSession(sessionId: string, _request: string, cwd: string): SqlWikiSession {
-  return sessions.start(sessionId, { stage: "plan", cwd, awaitingCalls: 0, outDir: "", entries: [], removed: [] });
+  return sessions.start(sessionId, { stage: "plan", cwd, awaitingCalls: 0, outDir: "", entries: [], removed: [], seen: {} });
 }
 
 export const getSession = (sessionId: string): SqlWikiSession | undefined => sessions.get(sessionId);
@@ -237,7 +238,7 @@ function approve(session: SqlWikiSession): string {
 }
 
 function completeDescribe(session: SqlWikiSession, input: SqlWikiStageInput): string {
-  if (!input.docs?.length) return step(session, "Status.", input.self);
+  if (!input.docs?.length) return statusAgain(session.seen, session.run!, input.self === true, STAGE_TOOL) ?? step(session, "Status.", input.self);
   const { saved, problems } = saveDocs(session.run!, input.docs);
   // `Rejected` only when nothing was taken, so partial progress does not count as a loop.
   if (!saved) return `Rejected: fix these and send them again.\n${problems.join("\n")}`;

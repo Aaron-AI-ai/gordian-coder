@@ -65,6 +65,7 @@ describe("describe and report", () => {
     expect(result).toContain("SELECT ord_no FROM od_tbt_ord");
     expect(result).toContain("OrderService.java:11");
     expect(result).not.toContain("subagent per unit");
+    expect(result).not.toContain("[열기]");
     expect(keys()).toHaveLength(4);
     expect(gateTool(SID, "task", { subagent_type: "f-sql-wiki-worker" })).toBeNull();
     expect(gateTool(SID, "task", { subagent_type: "general" })).toContain("Only the f-sql-wiki-worker");
@@ -102,10 +103,19 @@ describe("describe and report", () => {
     const result = approve();
     expect(keys()).toHaveLength(134);
     expect(result).toContain("남음 134");
-    expect(result).toContain("unit 4:");
-    expect(result).not.toContain("unit 6:");
+    expect(result).toContain("unit 7:");
+    expect(result).not.toContain("unit 9:");
     expect(result).not.toContain("SELECT 7 FROM t");
     expect(completeStage(SID, { stage: "describe", self: true })).toContain("### ");
+  });
+
+  test("asking again without docs is rejected, so the loop guard can stop it", () => {
+    plan();
+    approve();
+    expect(completeStage(SID, { stage: "describe" })).toContain("남음 4");
+    for (let i = 0; i < 2; i++) expect(completeStage(SID, { stage: "describe" })).toStartWith("Rejected: no `docs`");
+    completeStage(SID, { stage: "describe", docs: [doc(keys()[0]!)] });
+    expect(completeStage(SID, { stage: "describe" })).toContain("남음 3");
   });
 
   test("the subagent tool reads and saves only the keys of an approved run", () => {
