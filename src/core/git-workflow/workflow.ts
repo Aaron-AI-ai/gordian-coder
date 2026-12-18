@@ -19,12 +19,15 @@ import { GIT_SKILL_NAME } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, planStage, takeAbort, type PlanSession } from "../plan-gate";
 import { WRITES, targetsOf } from "../pb-online/workflow";
 import { BLANK, conflictReport } from "./conflict-report";
+import { type ConflictPick, type ConflictRef, applyPicks, snapshotConflicts } from "./conflict-apply";
 import { type BashPolicy, checkCommand } from "./bash-policy";
 
 export { GIT_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS };
 
 export const COMMAND_NAME = "f-git-workflow";
 export const STAGE_TOOL = "f_git_workflow_stage";
+export const APPLY_TOOL = "f_git_conflict_apply";
+export type { ConflictPick };
 export const WORKTREE_DIR = ".worktree";
 export const MAX_REWORK = 3;
 // ponytail: in-memory like the other stage workflows, so a server restart drops the gate.
@@ -64,6 +67,8 @@ export interface GitSession extends PlanSession<GitPlanInputs> {
   conflicts: string[];
   /** resolve: the report template with git's facts filled in; the model fills its {{...}} blanks. */
   conflictReport?: string;
+  /** resolve: the numbered conflicts the report showed, for f_git_conflict_apply. */
+  hunks: ConflictRef[];
   proposal?: string;
   proposalAt?: number;
   resolveApproved: boolean;
@@ -82,7 +87,7 @@ export interface GitStageInput {
 const sessions = new SessionStore<GitSession>(MAX_SESSIONS);
 
 export function startSession(sessionId: string, request: string, cwd: string): GitSession {
-  return sessions.start(sessionId, { stage: "plan", request, cwd, awaitingCalls: 0, risks: [], conflicts: [], resolveApproved: false, rework: 0 });
+  return sessions.start(sessionId, { stage: "plan", request, cwd, awaitingCalls: 0, risks: [], conflicts: [], hunks: [], resolveApproved: false, rework: 0 });
 }
 
 export const getSession = (sessionId: string): GitSession | undefined => sessions.get(sessionId);
@@ -227,7 +232,7 @@ function executeSteps(session: GitSession): string[] {
   if (session.resolveApproved) {
     return [
       run,
-      `Edit only the conflicted files, by absolute path (${session.conflicts.map((f) => path.join(wt, f)).join(", ")}), exactly as the approved proposal says. Remove every conflict marker. Any other file is refused. A file the proposal deletes: \`git rm <file>\`.`,
+      `Settle each conflict exactly as the approved proposal says. For one that keeps the work side, the incoming side, or both, call ${APPLY_TOOL} with its report number (충돌 1-2 is "1-2") and use=work|incoming|both: the plugin splices the file, you retype nothing. Only a conflict that needs new code: use=text with the final code, or \`edit\` by absolute path (${session.conflicts.map((f) => path.join(wt, f)).join(", ")}). Remove every conflict marker. Any other file is refused. A file the proposal deletes: \`git rm <file>\`.`,
       "Compile when the project allows it (e.g. `./gradlew :<module>:compileJava`, `mvn -q compile`) and fix only what the merge broke, inside those files.",
       `\`git add ${session.conflicts.join(" ")}\` then \`git commit --no-edit\`.`,
       `Call ${STAGE_TOOL} with stage "execute". If the approved resolution cannot be carried out, tell the user and, if they want to give up, call it with abort=true (the plugin runs \`git merge --abort\`).`,
@@ -327,6 +332,9 @@ export function gateTool(sessionId: string, tool: string, args: Record<string, u
     return `${COMMAND_NAME}: waiting for the user's reply. Do not call ${tool} or any other tool. END YOUR TURN now.`;
   }
   if (tool === "task") return `${COMMAND_NAME}: task is not allowed; do the work yourself.`;
+  if (tool === APPLY_TOOL && (session.stage !== "execute" || !session.resolveApproved || !session.worktree)) {
+    return `${COMMAND_NAME}: ${tool} is not allowed in the ${session.stage} stage. Conflicts are settled only after the user approved the resolution.\n\n${renderStageGuide(session.stage, session)}`;
+  }
   if (WRITES.includes(tool)) {
     if (session.stage !== "execute" || !session.resolveApproved || !session.worktree) {
       return `${COMMAND_NAME}: ${tool} is not allowed in the ${session.stage} stage. Files change only to resolve merge conflicts, after the user approved the resolution.\n\n${renderStageGuide(session.stage, session)}`;
@@ -523,7 +531,7 @@ function completeExecute(session: GitSession): string {
       return reject(`still unmerged: ${open.join(", ")}. Edit them as approved, \`git add\` them and \`git commit --no-edit\`.`);
     }
     const report = conflictReport(wt, branch, base!, open);
-    Object.assign(session, { conflicts: open, conflictReport: report, resolveApproved: false, proposal: undefined, proposalAt: undefined });
+    Object.assign(session, { conflicts: open, conflictReport: report, hunks: snapshotConflicts(wt, open), resolveApproved: false, proposal: undefined, proposalAt: undefined });
     return advance(session, "resolve", `Merge conflicts in: ${open.join(", ")}. Do not edit yet.`);
   }
   const problems = syncProblems(session);
@@ -542,6 +550,20 @@ function syncProblems(session: GitSession): string[] {
   if (marked.length > 0) problems.push(`conflict markers remain in ${marked.join(", ")}: resolve them, then \`git add\` and \`git commit --amend --no-edit\`.`);
   if (open.length === 0 && !merging(wt) && !isAncestor(wt, base, "HEAD")) problems.push(`${base} is not merged into ${session.inputs!.branch} yet: run \`git merge --no-edit ${base}\` in the worktree.`);
   return problems;
+}
+
+/** Settles conflicts by report number in the approved resolution (see conflict-apply.ts). */
+export function applyConflicts(sessionId: string, picks: ConflictPick[]): string {
+  const session = sessions.get(sessionId);
+  if (!session) return `No /${COMMAND_NAME} workflow is active in this session.`;
+  if (session.stage !== "execute" || !session.resolveApproved || !session.worktree) {
+    return reject(`conflicts are settled only in the execute stage, after the user approved the resolution (stage is ${session.stage}).`);
+  }
+  if (picks.length === 0) return reject("no picks given.");
+  const result = applyPicks(session.worktree, session.hunks, picks);
+  if ("error" in result) return reject(result.error);
+  const left = result.open.length > 0 ? `Still open: ${result.open.join(", ")}.` : "No conflict marker left: `git add` the files and `git commit --no-edit`.";
+  return `${result.settled} conflict(s) settled. ${left}`;
 }
 
 function abortMerge(sessionId: string, session: GitSession): string {

@@ -4,9 +4,11 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
+  APPLY_TOOL,
   MAX_WAIT_CALLS,
   WORKTREE_DIR,
   checkBranchName,
+  applyConflicts,
   checkCommitMessage,
   completeStage,
   endSession,
@@ -200,6 +202,84 @@ describe("sync", () => {
     expect(done({ stage: "resolve", note: template })).toMatch(/blanks/);
     const filled = template.replace(/\{\{충돌 원인[^}]*\}\}/g, "양쪽이 같은 값을 다르게 바꿈").replace(/\{\{해결안[^}]*\}\}/g, "develop의 3 채택");
     expect(done({ stage: "resolve", note: filled })).toMatch(/END YOUR TURN/);
+  });
+
+  /** Two distant conflicts in B.java, so a pick can be applied out of order. */
+  function twoConflicts(eol = "\n"): string {
+    const body = (a: number, b: number) =>
+      ["class B {", "  int a = " + a + ";", ...Array.from({ length: 12 }, (_, i) => "  // keep " + i), "  int b = " + b + ";", "}", ""].join(eol);
+    put(repo, "B.java", body(1, 1));
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "B");
+    const dir = makeWorktree("feature/w");
+    put(dir, "B.java", body(2, 2));
+    git(dir, "commit", "-qam", "work");
+    put(repo, "B.java", body(3, 3));
+    git(repo, "commit", "-qam", "incoming");
+    approve({ action: "sync", branch: "feature/w", base: "develop" });
+    spawnSync("git", ["merge", "--no-edit", "develop"], { cwd: dir });
+    done({ stage: "execute" });
+    done({ stage: "resolve", note: "B.java: 1-1은 작업쪽, 1-2는 develop쪽" });
+    reply();
+    done({ stage: "resolve", user_approved: true });
+    return dir;
+  }
+
+  test("a conflict is settled by number: the plugin splices the chosen side, the model retypes nothing", () => {
+    const dir = twoConflicts();
+    const out = applyConflicts(SID, [{ conflict: "1-1", use: "work" }, { conflict: "1-2", use: "incoming" }]);
+    expect(out).toMatch(/2 conflict\(s\) settled/);
+    const text = fs.readFileSync(path.join(dir, "B.java"), "utf8");
+    expect(text).toContain("int a = 2;");
+    expect(text).toContain("int b = 3;");
+    expect(text).not.toMatch(/^(<{7}|={7}|>{7})/m);
+    git(dir, "add", "B.java");
+    git(dir, "commit", "-q", "--no-edit");
+    expect(done({ stage: "execute" })).toMatch(/verify/);
+  });
+
+  test("numbers stay valid when conflicts are settled in separate calls and out of order", () => {
+    const dir = twoConflicts();
+    expect(applyConflicts(SID, [{ conflict: "1-2", use: "work" }])).toMatch(/1 conflict\(s\) settled.*1-1/s);
+    expect(applyConflicts(SID, [{ conflict: "1-1", use: "incoming" }])).toMatch(/No conflict marker left/);
+    const text = fs.readFileSync(path.join(dir, "B.java"), "utf8");
+    expect(text).toContain("int a = 3;");
+    expect(text).toContain("int b = 2;");
+  });
+
+  test("both keeps the work side then the incoming side; text writes the given code", () => {
+    const dir = twoConflicts();
+    applyConflicts(SID, [{ conflict: "1-1", use: "both" }, { conflict: "1-2", use: "text", text: "  int b = 9;" }]);
+    const text = fs.readFileSync(path.join(dir, "B.java"), "utf8");
+    expect(text).toMatch(/int a = 2;\n  int a = 3;/);
+    expect(text).toContain("  int b = 9;");
+    expect(text).not.toContain("int b = 2;");
+  });
+
+  test("CRLF files keep their line endings", () => {
+    const dir = twoConflicts("\r\n");
+    applyConflicts(SID, [{ conflict: "1-1", use: "work" }, { conflict: "1-2", use: "text", text: "  int b = 9;" }]);
+    const text = fs.readFileSync(path.join(dir, "B.java"), "utf8");
+    expect(text.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(text).toContain("  int b = 9;\r\n");
+  });
+
+  test("refuses unknown numbers, a missing text, and a number that was already settled", () => {
+    twoConflicts();
+    expect(applyConflicts(SID, [{ conflict: "9-9", use: "work" }])).toMatch(/Rejected.*9-9.*1-1, 1-2/s);
+    expect(applyConflicts(SID, [{ conflict: "1-1", use: "text" }])).toMatch(/Rejected.*text/);
+    applyConflicts(SID, [{ conflict: "1-1", use: "work" }]);
+    expect(applyConflicts(SID, [{ conflict: "1-1", use: "work" }])).toMatch(/Rejected.*already/);
+  });
+
+  test("works only after the user approved the resolution", () => {
+    const dir = conflict();
+    approve({ action: "sync", branch: "feature/v", base: "develop" });
+    spawnSync("git", ["merge", "--no-edit", "develop"], { cwd: dir });
+    done({ stage: "execute" });
+    expect(applyConflicts(SID, [{ conflict: "1-1", use: "work" }])).toMatch(/Rejected.*approved/);
+    expect(gateTool(SID, APPLY_TOOL, {})).toMatch(/not allowed/);
+    expect(fs.readFileSync(path.join(dir, "A.java"), "utf8")).toContain("<<<<<<<");
   });
 
   test("refuses a worktree with uncommitted changes", () => {

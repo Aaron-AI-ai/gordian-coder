@@ -6,7 +6,8 @@
 import type { PluginInput } from "@opencode-ai/plugin";
 import { tool } from "@opencode-ai/plugin";
 import * as wf from "../../core/git-workflow/workflow";
-import { ACTIONS, STAGE_TOOL, STAGE_TOOL_DESCRIPTION, completeStage, type GitStageInput } from "../../core/git-workflow/workflow";
+import { ACTIONS, APPLY_TOOL, STAGE_TOOL, STAGE_TOOL_DESCRIPTION, applyConflicts, completeStage, type GitStageInput } from "../../core/git-workflow/workflow";
+import { SIDES } from "../../core/git-workflow/conflict-apply";
 import type { OpenCodeModule } from "./modules";
 import { workflowHooks } from "./workflow-module";
 
@@ -39,6 +40,22 @@ export function createGitWorkflowModule(input: PluginInput): OpenCodeModule {
           stopIfLooping(ctx.sessionID);
           return result;
         },
+      }),
+      [APPLY_TOOL]: tool({
+        description:
+          "Settle merge conflicts by number, only in the execute stage after the user approved the resolution. The plugin splices the chosen side into the file: work = the work branch's code, incoming = the merged-in branch's code, both = work then incoming, text = the final code you give. Numbers are the report's (충돌 1-2 is \"1-2\").",
+        args: {
+          picks: z
+            .array(
+              z.object({
+                conflict: z.string().describe('The report number, e.g. "1-2"'),
+                use: z.enum(SIDES),
+                text: z.string().optional().describe("use=text only: the final code for this conflict"),
+              }),
+            )
+            .describe("Conflicts to settle in this call"),
+        },
+        execute: async (args, ctx) => applyConflicts(ctx.sessionID, args.picks),
       }),
     },
     ...hooks,
