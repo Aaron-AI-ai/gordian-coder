@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type SqlKbDocInput, completeStage, endSession, gateTool, getSession, noteUserMessage, startSession } from "../workflow";
+import { type SqlWikiDocInput, completeStage, endSession, gateTool, getSession, noteUserMessage, startSession } from "../workflow";
 import { XML_PG, project, write } from "./fixtures";
 
 const SID = "kb-1";
@@ -12,7 +12,7 @@ beforeEach(() => {
 });
 afterEach(() => endSession(SID));
 
-const doc = (key: string): SqlKbDocInput => ({ key, description: "d", domain: "od", category: "ord", category_name: "주문", result_shape: "single", purpose: "p", search_when: "w" });
+const doc = (key: string): SqlWikiDocInput => ({ key, description: "d", domain: "od", category: "ord", category_name: "주문", result_shape: "single", purpose: "p", search_when: "w" });
 const keys = () => getSession(SID)!.batch;
 const plan = (inputs = {}) => completeStage(SID, { stage: "plan", note: "계획", inputs });
 const approve = () => {
@@ -34,7 +34,7 @@ describe("plan", () => {
   });
 
   test("output folder: argument, then config, then default", () => {
-    write(root, ".fico/config/fico_ai.json", '{"sqlKb":{"dir":"docs/sqls"}}');
+    write(root, ".fico/config/fico_ai.json", '{"sqlWiki":{"dir":"docs/sqls"}}');
     expect(plan()).toContain(path.join(root, "docs/sqls"));
     expect(plan({ out_dir: "elsewhere" })).toContain(path.join(root, "elsewhere"));
   });

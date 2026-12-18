@@ -1,5 +1,5 @@
 /**
- * /f-sql-kb harness: MyBatis mapper XML → SQL knowledge documents.
+ * /f-sql-wiki harness: MyBatis mapper XML → SQL knowledge documents.
  *
  * The plugin reads the XML and Java and writes every file; the model only describes the
  * statements it is handed. Rerunning continues where the documents left off.
@@ -9,18 +9,18 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { SQL_KB_SKILL_NAME } from "../pb-online/names";
+import { SQL_WIKI_SKILL_NAME } from "../pb-online/names";
 import { MAX_WAIT_CALLS, SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
 import { type Stage, WRITES } from "../pb-online/workflow";
 import { localFileStamp } from "../time";
 import { type Description, type Entry, RESULT_SHAPES, applyDescription, existingCategories, markRemoved, planEntries, writeEntries } from "./docs";
 import { type Scan, scanTarget } from "./scan";
 
-export { SQL_KB_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS };
+export { SQL_WIKI_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS };
 
-export const COMMAND_NAME = "f-sql-kb";
-export const STAGE_TOOL = "f_sql_kb_stage";
-export const REPORT_DIR = ".fico/report/f-sql-kb";
+export const COMMAND_NAME = "f-sql-wiki";
+export const STAGE_TOOL = "f_sql_wiki_stage";
+export const REPORT_DIR = ".fico/report/f-sql-wiki";
 export const DEFAULT_OUT_DIR = ".fico/kb/sqls";
 export const MAX_PER_RUN = 100;
 const BATCH_SIZE = 10;
@@ -29,13 +29,13 @@ const BATCH_CHARS = 20_000;
 const MAX_SESSIONS = 50;
 const TAG = `[${COMMAND_NAME}]`;
 
-export type SqlKbStageId = "plan" | "describe" | "report";
+export type SqlWikiStageId = "plan" | "describe" | "report";
 
-export const STAGES: Record<SqlKbStageId, Stage> = {
+export const STAGES: Record<SqlWikiStageId, Stage> = {
   plan: {
     goal: "Fix what to read and where to write, show the counts, and get the user's approval. Nothing is written here.",
     steps: [
-      `Load the \`${SQL_KB_SKILL_NAME}\` skill with the skill tool. If it is missing, STOP and tell the user to run \`gdc fico-check\`.`,
+      `Load the \`${SQL_WIKI_SKILL_NAME}\` skill with the skill tool. If it is missing, STOP and tell the user to run \`gdc fico-check\`.`,
       "Take the target (project, module, folder or one XML) and the output folder from the user request. Leave out whichever the request does not name; never invent a path.",
       `Call ${STAGE_TOOL} with stage "plan", a one-line \`note\` of the request and \`inputs\`. The result lists the counts and the output folder: show them to the user and END YOUR TURN.`,
       `After the user approves, call ${STAGE_TOOL} with stage "plan" and user_approved=true.`,
@@ -67,17 +67,17 @@ export const STAGES: Record<SqlKbStageId, Stage> = {
   },
 };
 
-export interface SqlKbPlanInputs {
+export interface SqlWikiPlanInputs {
   target: string;
   out_dir: string;
 }
 
-export type SqlKbDocInput = Description & { key: string };
+export type SqlWikiDocInput = Description & { key: string };
 
-export interface SqlKbSession {
-  stage: SqlKbStageId;
+export interface SqlWikiSession {
+  stage: SqlWikiStageId;
   cwd: string;
-  inputs?: SqlKbPlanInputs;
+  inputs?: SqlWikiPlanInputs;
   plan?: string;
   planAt?: number;
   userRepliedAt?: number;
@@ -94,21 +94,21 @@ export interface SqlKbSession {
   over: number;
 }
 
-export interface SqlKbStageInput {
-  stage: SqlKbStageId;
+export interface SqlWikiStageInput {
+  stage: SqlWikiStageId;
   note?: string;
-  inputs?: Partial<SqlKbPlanInputs>;
+  inputs?: Partial<SqlWikiPlanInputs>;
   user_approved?: boolean;
-  docs?: SqlKbDocInput[];
+  docs?: SqlWikiDocInput[];
 }
 
-const sessions = new SessionStore<SqlKbSession>(MAX_SESSIONS);
+const sessions = new SessionStore<SqlWikiSession>(MAX_SESSIONS);
 
-export function startSession(sessionId: string, _request: string, cwd: string): SqlKbSession {
+export function startSession(sessionId: string, _request: string, cwd: string): SqlWikiSession {
   return sessions.start(sessionId, { stage: "plan", cwd, awaitingCalls: 0, outDir: "", entries: [], removed: [], pending: [], batch: [], described: 0, over: 0 });
 }
 
-export const getSession = (sessionId: string): SqlKbSession | undefined => sessions.get(sessionId);
+export const getSession = (sessionId: string): SqlWikiSession | undefined => sessions.get(sessionId);
 export function endSession(sessionId: string): void {
   sessions.delete(sessionId);
 }
@@ -123,12 +123,12 @@ export function takeAbortRequest(sessionId: string): boolean {
   return session ? takeAbort(session) : false;
 }
 
-export function renderStageGuide(stageId: SqlKbStageId): string {
+export function renderStageGuide(stageId: SqlWikiStageId): string {
   const stage = STAGES[stageId];
   return [
     `${TAG} Current stage: ${stageId} (plan → describe → report)`,
     `Goal: ${stage.goal}`,
-    `Skill: ${SQL_KB_SKILL_NAME}`,
+    `Skill: ${SQL_WIKI_SKILL_NAME}`,
     "Steps:",
     ...stage.steps.map((step, i) => `${i + 1}. ${step}`),
     `Recommended tools: ${stage.tools.join(", ")}`,
@@ -150,7 +150,7 @@ export function gateTool(sessionId: string, tool: string, _args: Record<string, 
 
 function configuredDir(cwd: string): string | undefined {
   try {
-    const dir = JSON.parse(fs.readFileSync(path.join(cwd, ".fico/config/fico_ai.json"), "utf-8"))?.sqlKb?.dir;
+    const dir = JSON.parse(fs.readFileSync(path.join(cwd, ".fico/config/fico_ai.json"), "utf-8"))?.sqlWiki?.dir;
     return typeof dir === "string" && dir.trim() ? dir.trim() : undefined;
   } catch {
     return undefined;
@@ -172,7 +172,7 @@ function unwritable(dir: string): string | undefined {
 
 const count = (entries: Entry[], status: Entry["status"]): number => entries.filter((e) => e.status === status).length;
 
-function submitPlan(session: SqlKbSession, input: SqlKbStageInput): string {
+function submitPlan(session: SqlWikiSession, input: SqlWikiStageInput): string {
   const target = input.inputs?.target?.trim() || ".";
   const given = input.inputs?.out_dir?.trim() || "";
   const outDir = path.resolve(session.cwd, given || configuredDir(session.cwd) || DEFAULT_OUT_DIR);
@@ -210,7 +210,7 @@ function submitPlan(session: SqlKbSession, input: SqlKbStageInput): string {
 }
 
 /** The next keys, by count and by SQL size. */
-function nextBatch(session: SqlKbSession): string[] {
+function nextBatch(session: SqlWikiSession): string[] {
   const batch: string[] = [];
   let chars = 0;
   for (const key of session.pending) {
@@ -222,7 +222,7 @@ function nextBatch(session: SqlKbSession): string[] {
   return batch;
 }
 
-function renderBatch(session: SqlKbSession): string {
+function renderBatch(session: SqlWikiSession): string {
   const categories = existingCategories(session.outDir).map((c) => `${c.domain}/${c.category} (${c.category_name})`);
   const patterns = path.join(session.outDir, "_patterns");
   const names = fs.existsSync(patterns) ? fs.readdirSync(patterns).map((f) => f.replace(/\.md$/, "")) : [];
@@ -249,14 +249,14 @@ function renderBatch(session: SqlKbSession): string {
 }
 
 /** Moves to the next batch, or to the report when nothing is left. */
-function step(session: SqlKbSession, lead: string): string {
+function step(session: SqlWikiSession, lead: string): string {
   session.batch = nextBatch(session);
   session.stage = session.batch.length > 0 ? "describe" : "report";
   const guide = renderStageGuide(session.stage);
   return session.batch.length > 0 ? `${lead}\n\n${guide}\n\n${renderBatch(session)}` : `${lead}\n\n${guide}`;
 }
 
-function approve(session: SqlKbSession): string {
+function approve(session: SqlWikiSession): string {
   writeEntries(session.scan!, session.entries, session.outDir);
   markRemoved(session.removed, session.outDir);
   const todo = session.entries.filter((e) => e.status === "new" || e.status === "changed").map((e) => e.key);
@@ -267,7 +267,7 @@ function approve(session: SqlKbSession): string {
 
 const REQUIRED = ["description", "domain", "category", "category_name", "purpose", "search_when"] as const;
 
-function completeDescribe(session: SqlKbSession, input: SqlKbStageInput): string {
+function completeDescribe(session: SqlWikiSession, input: SqlWikiStageInput): string {
   if (!input.docs?.length) return renderBatch(session);
   const problems: string[] = [];
   const given = new Map(input.docs.map((d) => [d.key, d]));
@@ -293,7 +293,7 @@ function completeDescribe(session: SqlKbSession, input: SqlKbStageInput): string
   return step(session, "Descriptions written.");
 }
 
-function writeReport(session: SqlKbSession, summary: string): string {
+function writeReport(session: SqlWikiSession, summary: string): string {
   const dir = path.join(session.cwd, REPORT_DIR, `report-${localFileStamp()}`);
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, "report.md");
@@ -318,7 +318,7 @@ function writeReport(session: SqlKbSession, summary: string): string {
   return file;
 }
 
-export function completeStage(sessionId: string, input: SqlKbStageInput): string {
+export function completeStage(sessionId: string, input: SqlWikiStageInput): string {
   const session = sessions.get(sessionId);
   if (!session) return `No /${COMMAND_NAME} workflow is active in this session.`;
   if (input.stage !== session.stage) return `Rejected: the current stage is ${session.stage}, not ${input.stage}.\n\n${renderStageGuide(session.stage)}`;
@@ -345,7 +345,7 @@ export function completeStage(sessionId: string, input: SqlKbStageInput): string
 export const COMMAND_DESCRIPTION = "MyBatis XML → SQL 지식 문서 생성 (계획 → 설명 → 리포트) [대상] [출력 경로]";
 
 export const STAGE_TOOL_DESCRIPTION =
-  "Finish the current stage of the /f-sql-kb workflow (plan, describe, report) and get the next stage's guide. Only callable meaningfully while that workflow is active.";
+  "Finish the current stage of the /f-sql-wiki workflow (plan, describe, report) and get the next stage's guide. Only callable meaningfully while that workflow is active.";
 
 export const COMMAND_TEMPLATE = `Build the SQL knowledge documents from MyBatis mapper XML by following the stages below. The plugin enforces them and writes every file itself: never write a file.
 

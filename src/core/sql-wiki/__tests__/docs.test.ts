@@ -113,7 +113,7 @@ describe("documents", () => {
   });
 
   test("outside the project, usages are project paths without links", () => {
-    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "sqlkb-out-"));
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "sqlwiki-out-"));
     run(outside);
     const doc = read(PG, outside);
     expect(doc).toContain("shop-online/src/main/java/a/b/service/OrderService.java:11");

@@ -1,17 +1,17 @@
 ---
-name: f-sql-kb
-description: 'Builds a SQL knowledge wiki from MyBatis mapper XML through the stage-gated /f-sql-kb command (plan, describe, report), so AI agents can reuse existing SQL. TRIGGER when: user asks to collect or document the SQL of a project in Korean or English (e.g. "SQL 지식 만들어줘", "매퍼 SQL 문서화", "SQL 위키 생성", "document mapper SQL").'
+name: f-sql-wiki
+description: 'Builds a SQL knowledge wiki from MyBatis mapper XML through the stage-gated /f-sql-wiki command (plan, describe, report), so AI agents can reuse existing SQL. TRIGGER when: user asks to collect or document the SQL of a project in Korean or English (e.g. "SQL 지식 만들어줘", "매퍼 SQL 문서화", "SQL 위키 생성", "document mapper SQL").'
 ---
 
-# f-sql-kb
+# f-sql-wiki
 
-The `/f-sql-kb [target] [output folder]` command turns every statement of the mapper XML files into one markdown document.
+The `/f-sql-wiki [target] [output folder]` command turns every statement of the mapper XML files into one markdown document.
 The plugin reads the XML and Java and writes every file (SQL text, tables, usages, links). You only describe.
 
 **Never write or edit a file, and never run bash.**
 
-Output folder: the one the user names, else `sqlKb.dir` in `.fico/config/fico_ai.json`, else `.fico/kb/sqls`.
-If the user names a folder other than the default, tell them to set `sqlKb.dir` so the SQL commands can find it.
+Output folder: the one the user names, else `sqlWiki.dir` in `.fico/config/fico_ai.json`, else `.fico/kb/sqls`.
+If the user names a folder other than the default, tell them to set `sqlWiki.dir` so the SQL commands can find it.
 
 ## Stage 1: plan (needs user approval)
 

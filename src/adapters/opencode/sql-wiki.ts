@@ -1,13 +1,13 @@
 /**
- * /f-sql-kb wiring for the OpenCode plugin. Every hook is a no-op unless the
+ * /f-sql-wiki wiring for the OpenCode plugin. Every hook is a no-op unless the
  * session started this workflow.
  */
 
 import type { PluginInput } from "@opencode-ai/plugin";
 import { tool } from "@opencode-ai/plugin";
-import * as wf from "../../core/sql-kb/workflow";
-import { STAGE_TOOL, STAGE_TOOL_DESCRIPTION, completeStage, type SqlKbStageInput } from "../../core/sql-kb/workflow";
-import { RESULT_SHAPES } from "../../core/sql-kb/docs";
+import * as wf from "../../core/sql-wiki/workflow";
+import { STAGE_TOOL, STAGE_TOOL_DESCRIPTION, completeStage, type SqlWikiStageInput } from "../../core/sql-wiki/workflow";
+import { RESULT_SHAPES } from "../../core/sql-wiki/docs";
 import type { OpenCodeModule } from "./modules";
 import { workflowHooks } from "./workflow-module";
 
@@ -15,7 +15,7 @@ const z = tool.schema;
 
 const named = z.object({ name: z.string(), description: z.string() });
 
-export function createSqlKbModule(input: PluginInput): OpenCodeModule {
+export function createSqlWikiModule(input: PluginInput): OpenCodeModule {
   const { stopIfLooping, ...hooks } = workflowHooks(input, wf);
 
   return {
@@ -60,7 +60,7 @@ export function createSqlKbModule(input: PluginInput): OpenCodeModule {
             .describe("describe only: one item per key of the batch"),
         },
         execute: async (args, ctx) => {
-          const result = completeStage(ctx.sessionID, args as SqlKbStageInput);
+          const result = completeStage(ctx.sessionID, args as SqlWikiStageInput);
           stopIfLooping(ctx.sessionID);
           return result;
         },

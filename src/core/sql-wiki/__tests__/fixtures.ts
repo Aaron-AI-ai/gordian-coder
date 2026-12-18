@@ -44,7 +44,7 @@ export const SERVICE_FILE = "shop-online/src/main/java/a/b/service/OrderService.
 
 /** A two-dbms project with one caller. */
 export function project(): string {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sqlkb-"));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sqlwiki-"));
   write(root, "settings.gradle", "rootProject.name = 'shop'\ninclude 'shop-online'\n");
   write(root, XML_PG, MAPPER());
   write(root, XML_ORA, MAPPER());

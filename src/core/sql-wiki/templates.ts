@@ -10,7 +10,7 @@ tags:
 
 # SQL 지식 위키
 
-새 SQL을 만들 때 **비슷한 상황의 기존 SQL**을 찾아 같은 스타일로 씁니다. \`/f-sql-kb\`가 MyBatis XML에서 만듭니다.
+새 SQL을 만들 때 **비슷한 상황의 기존 SQL**을 찾아 같은 스타일로 씁니다. \`/f-sql-wiki\`가 MyBatis XML에서 만듭니다.
 
 - \`<프로젝트>/<모듈>/<XML 경로>/<statement id>.md\` — 쿼리 1개 = 문서 1개
 - \`_tables/\` 테이블, \`_patterns/\` 작성 패턴, \`sqls.base\` 목록 뷰
