@@ -1,0 +1,75 @@
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/qry/service/SONAQ001Service.java:73: error: cannot find symbol
+            throw PBOnlineException.create("1002", "계좌번호");
+                  ^
+  symbol:   variable PBOnlineException
+  location: class SONAQ001Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/qry/service/SONAQ001Service.java:109: error: cannot find symbol
+            throw PBOnlineException.create("1001", accountNo);
+                  ^
+  symbol:   variable PBOnlineException
+  location: class SONAQ001Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/qry/service/SONAQ002Service.java:398: error: incompatible types: String cannot be converted to int
+        int bad = "text";
+                  ^
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/qry/service/SONAQ002Service.java:399: error: cannot find symbol
+        undefinedCall();
+        ^
+  symbol:   method undefinedCall()
+  location: class SONAQ002Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/qry/service/SONAQ003Service.java:122: error: cannot find symbol
+        PBCommonUtils.setResponseMessage("0136", "고객계좌");
+        ^
+  symbol:   variable PBCommonUtils
+  location: class SONAQ003Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/upd/service/SONAU003Service.java:108: error: cannot find symbol
+        PBCommonUtils.setResponseMessage("0000");
+        ^
+  symbol:   variable PBCommonUtils
+  location: class SONAU003Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/upd/service/SONAU004Service.java:93: error: package AccountStatusCode does not exist
+        if (AccountStatusCode.CLOSED.getCode().equals(existing.getAccountStatusCode())) {
+                             ^
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/upd/service/SONAU004Service.java:99: error: package AccountStatusCode does not exist
+                .accountStatusCode(AccountStatusCode.CLOSED.getCode())
+                                                    ^
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/upd/service/SONAU005Service.java:104: error: cannot find symbol
+        PBCommonUtils.setResponseMessage("0000");
+        ^
+  symbol:   variable PBCommonUtils
+  location: class SONAU005Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/upd/service/SONAU002Service.java:85: error: cannot find symbol
+        AccountIn queryIn = AccountIn.builder()
+        ^
+  symbol:   class AccountIn
+  location: class SONAU002Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/upd/service/SONAU002Service.java:85: error: cannot find symbol
+        AccountIn queryIn = AccountIn.builder()
+                            ^
+  symbol:   variable AccountIn
+  location: class SONAU002Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/upd/service/SONAU002Service.java:93: error: cannot find symbol
+        AccountIn accountIn = AccountIn.builder()
+        ^
+  symbol:   class AccountIn
+  location: class SONAU002Service
+/work/proj/on-stk-ord-online/src/main/java/kr/co/koscom/pb/on/stk/ord/online/upd/service/SONAU002Service.java:93: error: cannot find symbol
+        AccountIn accountIn = AccountIn.builder()
+                              ^
+  symbol:   variable AccountIn
+  location: class SONAU002Service
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+13 errors
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':on-stk-ord-online:compileJava'.
+> Compilation failed; see the compiler error output for details.
+
+* Try:
+> Run with --info option to get more log output.
+> Run with --scan to get full insights.
+
+BUILD FAILED in 1s
+exit=1
