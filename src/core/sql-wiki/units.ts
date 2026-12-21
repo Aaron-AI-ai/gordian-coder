@@ -82,7 +82,7 @@ function renderItems(run: Run, keys: string[]): string {
   return keys
     .map((key) => {
       const { meta, body } = readable(run, key);
-      return [`### ${key}`, `kind: ${meta.query_type}; dbms: ${meta.dbms}; parameter: ${meta.parameter_type || "-"}; result: ${meta.result_type || "-"}`, body].join("\n");
+      return [`### ${key}`, ...(meta.xml_title ? [`title in the XML: ${meta.xml_title}`] : []), `kind: ${meta.query_type}; dbms: ${meta.dbms}; parameter: ${meta.parameter_type || "-"}; result: ${meta.result_type || "-"}`, body].join("\n");
     })
     .join("\n\n");
 }

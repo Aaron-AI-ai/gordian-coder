@@ -32,6 +32,7 @@ At the end of the collect run the plugin groups the SQL documents into cards und
 ## Description (collect)
 
 One Korean sentence that says what the query does, in the words someone would search for: the business object, the condition and the action.
+When the statement shows a `title in the XML`, its developer named the query: keep the business terms of that title as they are, and never replace them with your own reading of a table or column name.
 
 ## Detail fields (enrich)
 
@@ -47,6 +48,6 @@ One Korean sentence that says what the query does, in the words someone would se
 | `caution` | only when the query should not be copied, with the reason |
 | `similar` | keys of similar statements you were shown |
 
-Write Korean. State only what the SQL, its comments or its callers show; do not guess column meanings.
+Write Korean. Keep the business terms of `title in the XML`. State only what the SQL, its comments or its callers show; do not guess column meanings.
 
 A person's edits to a SQL document survive a rerun only in the `## 메모` section and the frontmatter line `review: caution`.
