@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Hooks, PluginInput } from "@opencode-ai/plugin";
 import { createModules } from "../modules";
-import { createSqlByWikiModule, planInputs } from "../sql-by-wiki";
+import { createSqlByWikiModule, planInReply, planInputs } from "../sql-by-wiki";
 import * as wf from "../../../core/sql-by-wiki/workflow";
 
 const SID = "ses-by-wiki";
@@ -21,6 +21,15 @@ describe("sql-by-wiki module", () => {
     expect(planInputs({ stage: "plan", note: "p", user_approved: true })).toBeUndefined();
     expect(planInputs({ db_id: "pg", tables: ["t"] })).toEqual({ db_id: "pg", tables: ["t"] });
     expect(planInputs({ inputs: { db_id: "pg", query_types: [], "query_types明细": [], query_typesx: "select" } })).toEqual({ db_id: "pg", query_types: ["select"] });
+  });
+
+  test("a plan submitted without its note is read from this turn's reply only", async () => {
+    const say = (role: string, text: string) => ({ info: { role }, parts: [{ type: "text", text }] });
+    const client = (...data: unknown[]) => ({ session: { messages: async () => ({ data }) } }) as never;
+    const plan = "## 계획\n## 확인할 기준\n없음";
+    expect(await planInReply(client(say("user", "x"), say("assistant", plan), say("assistant", "제출합니다")), SID)).toBe(plan);
+    expect(await planInReply(client(say("assistant", plan), say("user", "승인"), say("assistant", "네")), SID)).toBeUndefined();
+    expect(await planInReply({} as never, SID)).toBeUndefined();
   });
 
   test("a search and an EXPLAIN in the session are recorded, writes are blocked", async () => {

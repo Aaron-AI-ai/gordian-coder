@@ -17,6 +17,8 @@ export const STAGE_TOOL = "f_sql_query_by_wiki_stage";
 export const REPORT_DIR = ".fico/report/f-sql-query-by-wiki";
 export const QUERY_TYPES = ["select", "insert", "update", "delete", "merge"] as const satisfies readonly QueryType[];
 export const EXPLAIN_TOOL = "explain_sql";
+/** The section of a plan that names what the request left open, so the user settles it with the approval. */
+export const OPEN_POINTS = "## 확인할 기준";
 /** `references` of a plan that follows none of the found SQL. */
 const NONE = "none";
 
@@ -29,7 +31,7 @@ export const STAGES: Record<SqlStageId, Stage> = {
       "Read `fico://databases` to find the `db_id` and its `dbms` (oracle or postgresql). Use the default database when the user named none, and say so in the plan.",
       `Call ${SEARCH_TOOL} with the request in the user's own business words, the tables the user named, the dbms and the query type. Search again only with different words or for another query type. No match: go on with the schema alone.`,
       "Decide the tables: the ones the user named, else the ones the found SQL uses. Read `fico://databases/{db_id}/tables/{table1,table2}/info` for all of them. If it fails, tell the user the error and END YOUR TURN. Never guess tables or columns.",
-      `Write the plan for the user in your reply: what the query does, tables, join keys and where they come from, columns with their Korean names, conditions, and which found SQL it follows and why. Then call ${STAGE_TOOL} with stage "plan", the plan as \`note\`, db_id, dbms, tables, query_types and references. Once it is accepted, END YOUR TURN.`,
+      `Write the plan for the user in your reply: what the query does, tables, join keys and where they come from, columns with their Korean names, conditions, and which found SQL it follows and why. Read the skill's \`docs/open-points.md\` and end the plan with \`${OPEN_POINTS}\`: what the request leaves open and changes the result, your choice, and what differs otherwise (or "없음"). Then call ${STAGE_TOOL} with stage "plan", the plan as \`note\`, db_id, dbms, tables, query_types and references. Once it is accepted, END YOUR TURN.`,
       `After the user approves, call ${STAGE_TOOL} with stage "plan" and user_approved=true. If they ask for changes, submit a new \`note\` and ask again.`,
     ],
     tools: ["skill", SEARCH_TOOL, "read", "list_mcp_resources", "read_mcp_resource"],
@@ -109,12 +111,13 @@ const workflow = createSqlWorkflow({
     if (tool.endsWith(EXPLAIN_TOOL) && typeof args.sql === "string" && args.db_id === session.inputs?.db_id) session.explained.set(statementKey(args.sql), explainedOf(output));
   },
 
-  planProblem(session, inputs) {
+  planProblem(session, inputs, note) {
     if (!session.found) return `Rejected: search the SQL wiki first. Call ${SEARCH_TOOL} with the request in business words, tables, dbms and query_type, then submit the plan again.`;
     const given = inputs.references ?? [];
     if (session.found.size > 0 && given.length === 0) return `Rejected: \`references\` is missing. Name the found SQL the plan follows, or ["${NONE}"] when none is similar:\n${[...session.found].map((k) => `- ${k}`).join("\n")}`;
     const unknown = given.filter((k) => k !== NONE && !session.found!.has(k));
     if (unknown.length > 0) return `Rejected: ${unknown.join(", ")} did not come from ${SEARCH_TOOL}. Use the keys it returned, or ["${NONE}"].`;
+    if (!note.includes(OPEN_POINTS.slice(3))) return `Rejected: the plan does not say what the request leaves open. Read the skill's \`docs/open-points.md\`, add a \`${OPEN_POINTS}\` section to your reply and to \`note\` (each point, your choice, what differs otherwise; "없음" when nothing is open), and submit the whole plan again.`;
     return undefined;
   },
 
@@ -149,6 +152,7 @@ export const { startSession, getSession, endSession, noteUserMessage, takeAbortR
 
 /** The search tool; inside this workflow it also records what a plan may name as references. */
 export function search(sessionId: string, cwd: string, input: SearchInput): string {
+  if (!input.query?.trim()) return "Rejected: `query` is missing. Say in Korean business words what the query should do.";
   const { text, keys } = searchWiki(cwd, input);
   const session = getSession(sessionId);
   if (session) session.found = new Set([...(session.found ?? []), ...keys]);

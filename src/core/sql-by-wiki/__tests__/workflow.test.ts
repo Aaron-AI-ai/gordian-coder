@@ -28,7 +28,7 @@ const wiki = () => {
   writeEntries(scan, planEntries(scan, out).entries, out);
 };
 const find = () => search(SID, cwd, { query: "주문", tables: ["od_tbt_ord"], dbms: "postgresql" });
-const plan = (references?: string[]) => completeStage(SID, { stage: "plan", note: "p", inputs: { ...INPUTS, references } });
+const plan = (references?: string[]) => completeStage(SID, { stage: "plan", note: "p\n## 확인할 기준\n없음", inputs: { ...INPUTS, references } });
 const approve = () => {
   noteUserMessage(SID, Date.now() + 1);
   return completeStage(SID, { stage: "plan", user_approved: true });
@@ -52,6 +52,11 @@ describe("plan", () => {
     expect(approve()).toContain("SELECT ord_no FROM od_tbt_ord WHERE 1=1 AND ord_no = #{ordNo}");
   });
 
+  test("a search without a query is refused and does not count", () => {
+    expect(search(SID, cwd, {} as never)).toStartWith("Rejected");
+    expect(plan()).toContain("search the SQL wiki first");
+  });
+
   test("without a wiki the schema alone is enough", () => {
     expect(find()).toContain("schema alone");
     expect(plan()).toContain("Plan recorded");
@@ -65,6 +70,13 @@ describe("plan", () => {
   test("a plan without inputs is shown the argument, filled with what was fetched", () => {
     find();
     expect(completeStage(SID, { stage: "plan", note: "p" })).toContain('"db_id":"pg","dbms":"oracle | postgresql","tables":["od_tbt_ord"]');
+  });
+
+  test("a plan must say what the request leaves open", () => {
+    find();
+    expect(completeStage(SID, { stage: "plan", note: "p", inputs: INPUTS })).toContain("## 확인할 기준");
+    expect(getSession(SID)!.plan).toBeUndefined();
+    expect(plan()).toContain("Plan recorded");
   });
 
   test('"none" is a valid answer when nothing found is similar', () => {
