@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Hooks, PluginInput } from "@opencode-ai/plugin";
@@ -315,5 +315,37 @@ describe("OpenCode Java edit guard", () => {
     tmps.push(directory);
     writeFileSync(join(directory, "A.java"), "class A {\n  int x = 1;\n}\n");
     expect(await edit(directory, "class A {\n  int x = 2;\n}\n")).toBe("Edit applied successfully.");
+  });
+});
+
+describe("OpenCode write-time rule guard", () => {
+  const project = (withRule: boolean) => {
+    const directory = mkdtempSync(join(tmpdir(), "f-rule-guard-"));
+    tmps.push(directory);
+    if (withRule) {
+      mkdirSync(join(directory, ".fico/rules"), { recursive: true });
+      writeFileSync(
+        join(directory, ".fico/rules/log.md"),
+        `---\nglobs: "*.java"\ncondition: 'System\\.out\\.print'\n---\nUse the @Slf4j logger.\n`
+      );
+    }
+    return directory;
+  };
+  const tryWrite = async (directory: string, content: string, callID: string) => {
+    const hooks = await adapterHooks(directory);
+    return hooks["tool.execute.before"]!(
+      { sessionID: "rg", tool: "write", callID },
+      { args: { filePath: join(directory, "A.java"), content } }
+    );
+  };
+
+  test("a write that breaks a rule is rejected with the rule text", async () => {
+    await expect(tryWrite(project(true), "System.out.println(1);", "w1")).rejects.toThrow(/Use the @Slf4j logger/);
+  });
+  test("a clean write passes", async () => {
+    await expect(tryWrite(project(true), "log.info(1);", "w2")).resolves.toBeUndefined();
+  });
+  test("without rule files nothing is checked", async () => {
+    await expect(tryWrite(project(false), "System.out.println(1);", "w3")).resolves.toBeUndefined();
   });
 });

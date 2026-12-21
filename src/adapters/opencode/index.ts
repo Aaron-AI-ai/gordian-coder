@@ -9,6 +9,7 @@ import { VERSION } from "../../version";
 import { createModules, type CommandBeforeHook } from "./modules";
 import { mergeSystemPrompts } from "./system-merge";
 import { createJavaEditGuard } from "../../core/java-edit-guard";
+import { createRuleGuard } from "../../core/rule-guard";
 import {
   recordCall,
   shouldSuppressRepeatOutput,
@@ -31,6 +32,7 @@ const OpenCodeAdapter: Plugin = async (input) => {
   // modules there; this file stays untouched.
   const modules = createModules(input);
   const javaEditGuard = createJavaEditGuard(input.directory);
+  const ruleGuard = createRuleGuard(input.directory);
 
   const moduleTools = Object.assign({}, ...modules.map((m) => m.tools));
   const moduleTransforms = modules
@@ -96,6 +98,7 @@ const OpenCodeAdapter: Plugin = async (input) => {
         throw new Error(budget.message);
       }
       for (const gate of moduleToolGates) gate(hookInput.tool, sessionID, output.args as Record<string, unknown>);
+      ruleGuard.before(sessionID, hookInput.callID ?? "", hookInput.tool, (output.args ?? {}) as Record<string, unknown>);
     },
 
     // Hook: after tool execution
@@ -138,6 +141,8 @@ const OpenCodeAdapter: Plugin = async (input) => {
       }
       const javaNote = javaEditGuard.after(hookInput.callID ?? "", hookInput.tool);
       if (javaNote) hookOutput.output = `${hookOutput.output}\n${javaNote}`;
+      const ruleNote = ruleGuard.after(hookInput.callID ?? "", hookInput.tool);
+      if (ruleNote) hookOutput.output = `${hookOutput.output}\n${ruleNote}`;
       const budget = afterReviewToolCall(hookInput.sessionID ?? "", hookInput.tool);
       if (!budget.allow && budget.message) {
         hookOutput.output = `${hookOutput.output}\n⚠️ ${budget.message}`;

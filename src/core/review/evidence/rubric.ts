@@ -135,13 +135,13 @@ export interface ExtraRule {
   reference?: boolean;
 }
 
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
+export const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
 
 /** Parse optional frontmatter: `globs:` (comma-separated, quotes and
  * [brackets] tolerated; absent = applies to all files) and `mode: reference`.
  * Tolerates CRLF line endings and a BOM (Windows-authored rule files) — a
  * frontmatter that fails to parse would silently inject the rule everywhere. */
-function parseRule(raw: string): { globs: string[]; content: string; reference: boolean } {
+export function parseRule(raw: string): { globs: string[]; content: string; reference: boolean } {
   raw = raw.replace(/^\uFEFF/, "");
   const m = FRONTMATTER.exec(raw);
   if (!m) return { globs: [], content: raw.trim(), reference: false };
@@ -228,12 +228,12 @@ export function frameworkKbRule(cwd: string): ExtraRule {
 /** Project rules directories, relative to the project root. The flattened
  * config's `rulesDir` is `review.rulesDir`, else the top-level one; unset →
  * `.fico/rules` plus the legacy `review/rules` (see projectRulesDirs). */
-function rulesDirsOf(cwd: string): string[] {
+export function rulesDirsOf(cwd: string): string[] {
   return projectRulesDirs(loadConfig(cwd).rulesDir, "review/rules");
 }
 
 /** `.md` files under one rules dir (recursive, sorted); [] when it is absent. */
-function ruleFiles(cwd: string, rel: string): string[] {
+export function ruleFiles(cwd: string, rel: string): string[] {
   const dir = join(cwd, rel);
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md")).sort();
