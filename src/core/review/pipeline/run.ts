@@ -20,7 +20,8 @@ import { join } from "node:path";
 
 import { SEVERITIES, dedupeFindings, reportScriptWarning, verdict, type Finding, type Severity } from "../contract";
 import {
-  collectTargets,
+  collectTargetsDetailed,
+  generatedNote,
   countOutsideCwd,
   outsideNote,
   resolveDiffRange,
@@ -212,18 +213,19 @@ export async function planReview(args: PlanReviewArgs, cwd: string, sessionId?: 
   const collectionCommit: CommitSpec | undefined = range ?? undefined;
 
   let targets: string[];
+  let generated: string[];
   try {
-    targets = await collectTargets(
+    ({ targets, generated } = await collectTargetsDetailed(
       { commit: collectionCommit, files: args.files, exclude: args.exclude },
       cwd
-    );
+    ));
   } catch (err) {
     return `Could not collect review targets: ${err instanceof Error ? err.message : String(err)}`;
   }
   const outsideCwd = countOutsideCwd(range, cwd);
   if (targets.length === 0) {
-    const why = outsideCwd ? ` ${outsideNote(outsideCwd)}` : "";
-    return `No files to review (empty target set after excludes).${why}`;
+    const why = [outsideCwd ? outsideNote(outsideCwd) : "", generatedNote(generated)].filter(Boolean).join(" ");
+    return `No files to review (empty target set after excludes).${why ? ` ${why}` : ""}`;
   }
   const unreadable = unreadableTargets(range, targets, cwd);
   if (unreadable.length) {
@@ -272,6 +274,7 @@ export async function planReview(args: PlanReviewArgs, cwd: string, sessionId?: 
     criteriaIdentity: reviewCriteriaIdentity(cwd),
     excludes: [...(config.exclude ?? []), ...(args.exclude ?? [])],
     ...(outsideCwd ? { outsideCwd } : {}),
+    ...(generated.length ? { generatedSkipped: generated.length, generatedSample: generated.slice(0, 5) } : {}),
     ...(config.fcqFix === true ? { fcqFix: true } : {}),
     input: planInput(args),
     ...(sessionId ? { createdBy: sessionId } : {}),
@@ -461,6 +464,7 @@ export function renderPlanInstructions(meta: RunMeta, cwd: string): string {
     settingsLine,
     reportLine,
     ...(meta.outsideCwd ? [`⚠️ ${outsideNote(meta.outsideCwd)}`] : []),
+    ...(meta.generatedSkipped ? [`ℹ️ ${generatedNote(meta.generatedSample ?? [], meta.generatedSkipped)}`] : []),
     ...(split
       ? [`Units (spawn in this order; a large file is split into segment units — ONE f-reviewer per unit):`]
       : []),
@@ -671,6 +675,7 @@ export async function finalizeRun(runId: string, cwd: string, sessionId?: string
     range: meta.range,
     excludes: meta.excludes ?? [],
     outsideCwd: meta.outsideCwd,
+    generatedSkipped: meta.generatedSkipped,
     rubricSources: rubric,
     generatedAt: manifestTimestamp(new Date(meta.createdAt)),
   });
@@ -692,6 +697,7 @@ export async function finalizeRun(runId: string, cwd: string, sessionId?: string
       mode,
       ...(meta.excludes?.length ? [`exclude ${meta.excludes.join(", ")}`] : []),
       ...(meta.outsideCwd ? [`${meta.outsideCwd} file(s) outside this folder not reviewed`] : []),
+      ...(meta.generatedSkipped ? [`${meta.generatedSkipped} generated file(s) skipped`] : []),
       ...((meta.deepPasses ?? 1) > 1 ? [`deepPasses ${meta.deepPasses}`] : []),
       ...(meta.judge ? [`judge${meta.judgeRounds !== undefined ? ` ×${meta.judgeRounds}` : ""}`] : []),
       ...(meta.fcq ? [`fcq ${meta.fcq.status}${meta.fcqFix ? " + fix" : ""}`] : []),

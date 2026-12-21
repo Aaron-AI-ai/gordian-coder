@@ -365,6 +365,7 @@ export interface ManifestMeta {
   range: string | null;
   excludes: string[];
   outsideCwd?: number; // changed files above the review folder, not reviewed
+  generatedSkipped?: number; // lock/minified/vendor/build-generated files left out
   rubricSources?: Record<string, string>; // category → rule file | "built-in defaults"
   generatedAt?: string; // UTC timestamp recorded in the body (filename stays date-free)
 }
@@ -379,6 +380,7 @@ function contextLines(targets: string[], meta: ManifestMeta, filesHeading: strin
     `- Range: ${meta.range ?? "— (working tree)"}`,
     `- Excludes: ${meta.excludes.length ? meta.excludes.join(", ") : "none"}`,
     ...(meta.outsideCwd ? [`- Outside this folder (not reviewed): ${meta.outsideCwd} changed file(s)`] : []),
+    ...(meta.generatedSkipped ? [`- Skipped as generated: ${meta.generatedSkipped} file(s)`] : []),
     ...(meta.rubricSources
       ? [
           `- Rubric: ${Object.entries(meta.rubricSources)

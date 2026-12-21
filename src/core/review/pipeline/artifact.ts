@@ -192,6 +192,9 @@ export interface RunMeta {
   excludes?: string[];
   /** Changed files above the review folder, left out of the run. */
   outsideCwd?: number;
+  /** Generated files (lock, minified, vendor…) left out of the run, and a few of their names. */
+  generatedSkipped?: number;
+  generatedSample?: string[];
   /** Static analysis (fcq) step outcome; absent when not enabled for the run. */
   fcq?: FcqRunStatus;
   /** Config `fcqFix`: reviewers must write a TO-BE fix for every fcq hit, not
@@ -228,6 +231,8 @@ export const RunMetaSchema: z.ZodType<RunMeta> = z.object({
   criteriaIdentity: z.string().optional(),
   excludes: z.array(z.string()).optional(),
   outsideCwd: z.number().int().min(0).optional(),
+  generatedSkipped: z.number().int().min(0).optional(),
+  generatedSample: z.array(z.string()).optional(),
   fcq: FcqRunStatusSchema.optional(),
   fcqFix: z.boolean().optional(),
   input: RunInputSchema.optional(),

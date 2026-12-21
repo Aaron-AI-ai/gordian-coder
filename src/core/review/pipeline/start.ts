@@ -15,7 +15,8 @@
 
 import { REQUIRED_CATEGORIES, SEVERITIES, type Severity } from "../contract";
 import {
-  collectTargets,
+  collectTargetsDetailed,
+  generatedNote,
   buildDiffMap,
   countOutsideCwd,
   outsideNote,
@@ -337,18 +338,19 @@ async function startReviewUnlocked(
   // list, minus `exclude` globs. Errors and the empty case are returned as text
   // — this string is shown to the reviewer model, not thrown.
   let targets: string[];
+  let generated: string[];
   try {
-    targets = await collectTargets(
+    ({ targets, generated } = await collectTargetsDetailed(
       { commit, files: args.files, exclude: args.exclude },
       cwd
-    );
+    ));
   } catch (err) {
     return `Could not collect review targets: ${err instanceof Error ? err.message : String(err)}`;
   }
   if (targets.length === 0) {
     const outside = countOutsideCwd(resolveDiffRange(commit, !!args.files?.length), cwd);
-    const why = outside ? ` ${outsideNote(outside)}` : "";
-    return `No files to review (empty target set after excludes).${why}`;
+    const why = [outside ? outsideNote(outside) : "", generatedNote(generated)].filter(Boolean).join(" ");
+    return `No files to review (empty target set after excludes).${why ? ` ${why}` : ""}`;
   }
 
   // Commit spec → `git diff` range string (e.g. "A..B"), or null for a
@@ -465,6 +467,7 @@ async function startReviewUnlocked(
     range,
     excludes,
     outsideCwd,
+    generatedSkipped: generated.length,
     rubricSources: rubricSources(cwd),
     generatedAt: manifestTimestamp(),
   };
@@ -494,6 +497,7 @@ async function startReviewUnlocked(
   return [
     `Queued ${reviewTargets.length} target(s) for review — gordian-coder v${VERSION}, mode: ${mode}.`,
     ...(outsideCwd ? [`⚠️ ${outsideNote(outsideCwd)}`] : []),
+    ...(generated.length ? [`ℹ️ ${generatedNote(generated)}`] : []),
     ...sizeWarning,
     ...preview,
     "",

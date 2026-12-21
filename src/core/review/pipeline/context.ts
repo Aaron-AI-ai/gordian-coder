@@ -70,6 +70,39 @@ export function isDefaultExcluded(path: string): boolean {
   return false;
 }
 
+/**
+ * Generated or vendored files: lock files, minified bundles, source maps,
+ * `node_modules`, a top-level `vendor/`, and the generated-sources folders of
+ * build tools. Nobody wrote them, so a review of them is noise and tokens.
+ *
+ * Unlike the dot-path rule this one gives way to intent: a file named in
+ * `--files` is reviewed, and `includeGenerated` in the config turns the rule
+ * off. A directory or glob does not count as naming the file. `vendor` is only
+ * matched at the project top, because `…/vendor/…` is also a plausible business
+ * package name in application code.
+ */
+const GENERATED_FILES = new Set(["package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "go.sum"]);
+export function isGeneratedPath(path: string): boolean {
+  const name = basename(path);
+  if (GENERATED_FILES.has(name)) return true;
+  if (/\.(lock|lockb|lockfile)$/.test(name) || /\.min\.(js|mjs|css)$/.test(name) || name.endsWith(".map")) return true;
+  if (/(^|\/)(node_modules|__generated__|generated-sources|generated-test-sources)(\/|$)/.test(path)) return true;
+  if (/(^|\/)(build|target|out)\/generated[^/]*(\/|$)/.test(path)) return true;
+  return path.startsWith("vendor/");
+}
+
+const GENERATED_NOTE_SHOWN = 5;
+/** One line for the plan and the report: what was skipped and how to get it reviewed. */
+export function generatedNote(files: string[], total: number = files.length): string {
+  if (!total) return "";
+  const more = total > Math.min(files.length, GENERATED_NOTE_SHOWN) ? `, … +${total - Math.min(files.length, GENERATED_NOTE_SHOWN)}` : "";
+  return (
+    `${total} generated file(s) were skipped (lock, minified, vendor, build/generated): ` +
+    `${files.slice(0, GENERATED_NOTE_SHOWN).join(", ")}${more}. ` +
+    `Name a file in --files to review it, or set "includeGenerated": true in .f-review.json.`
+  );
+}
+
 /** Drop files matching any exclude glob.
  * A pattern without "/" matches by basename at any depth (gitignore-like),
  * because Bun.Glob's "*" does not cross "/" — so "*.test.ts" still excludes
@@ -260,7 +293,17 @@ export async function collectTargets(
   input: ReviewInput,
   cwd: string = process.cwd()
 ): Promise<string[]> {
+  return (await collectTargetsDetailed(input, cwd)).targets;
+}
+
+/** `collectTargets` plus the generated files it left out, for the run to report. */
+export async function collectTargetsDetailed(
+  input: ReviewInput,
+  cwd: string = process.cwd()
+): Promise<{ targets: string[]; generated: string[] }> {
   const set = new Set<string>();
+  // Files named one by one; a directory or glob expansion does not count.
+  const named = new Set<string>();
   const range = resolveDiffRange(input.commit, !!input.files?.length);
 
   if (range) for (const f of gitDiffFiles(range, cwd)) set.add(f);
@@ -281,7 +324,9 @@ export async function collectTargets(
         continue;
       }
       try {
-        set.add(resolveTargetPath(spec, cwd, afterRef(range)));
+        const path = resolveTargetPath(spec, cwd, afterRef(range));
+        set.add(path);
+        named.add(path);
       } catch (err) {
         problems.push(err instanceof Error ? err.message : String(err));
       }
@@ -290,6 +335,16 @@ export async function collectTargets(
   }
 
   const kept = [...set].filter((f) => !isDefaultExcluded(f));
-  const patterns = [...(loadConfig(cwd).exclude ?? []), ...(input.exclude ?? [])];
-  return applyExclude(kept, patterns).sort();
+  const config = loadConfig(cwd);
+  const patterns = [...(config.exclude ?? []), ...(input.exclude ?? [])];
+  const dropped: string[] = [];
+  const reviewable = config.includeGenerated
+    ? kept
+    : kept.filter((f) => {
+        if (named.has(f) || !isGeneratedPath(f)) return true;
+        dropped.push(f);
+        return false;
+      });
+  // A file the user's own exclude removes is not "skipped as generated".
+  return { targets: applyExclude(reviewable, patterns).sort(), generated: applyExclude(dropped, patterns).sort() };
 }
