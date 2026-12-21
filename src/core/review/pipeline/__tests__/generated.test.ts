@@ -5,7 +5,8 @@ import { dirname, join } from "node:path";
 import { collectTargetsDetailed, collectTargets, generatedNote, isGeneratedPath } from "../context";
 import { finalizeRun, planReview } from "../run";
 import { startReview } from "../start";
-import { resolveManifestPath } from "../../report/output";
+import { renderReport, resolveManifestPath, skippedList } from "../../report/output";
+import { renderHtmlReport } from "../../report/html";
 import { clearState } from "../state";
 import { loadRun, RUNS_DIR } from "../artifact";
 
@@ -159,5 +160,80 @@ describe("single-session report", () => {
     const dir = join(root, dirname(resolveManifestPath("x")));
     const text = readdirSync(dir).map((n) => readFileSync(join(dir, n), "utf8")).join("\n");
     expect(text).toContain("Skipped as generated: 1 file(s)");
+  });
+});
+
+describe("naming what the verdict does not cover", () => {
+  const many: Record<string, string> = { "src/A.java": "class A {}\n" };
+  for (let i = 1; i <= 7; i++) many[`vendor/lib${i}.js`] = "x\n";
+
+  it("the report names every skipped file, not just five", async () => {
+    const root = repoWith(many);
+    await planReview({ output: "r.md", judge: false }, root);
+    const runId = readdirSync(join(root, RUNS_DIR)).find((n) => !n.startsWith("."))!;
+    expect(loadRun(runId, root)!.generatedFiles).toHaveLength(7);
+    await finalizeRun(runId, root);
+    const text = readFileSync(join(root, "r.md"), "utf8");
+    for (let i = 1; i <= 7; i++) expect(text).toContain(`vendor/lib${i}.js`);
+  });
+
+  it("with failOn, the finalize answer warns next to the verdict", async () => {
+    const root = repoWith(many);
+    await planReview({ output: "r.md", judge: false, failOn: "major" }, root);
+    const runId = readdirSync(join(root, RUNS_DIR)).find((n) => !n.startsWith("."))!;
+    const msg = await finalizeRun(runId, root);
+    expect(msg).toContain("Verdict:");
+    expect(msg).toContain("7 file(s) were not reviewed (generated)");
+  });
+
+  it("without failOn there is no verdict to qualify, so no warning in the answer", async () => {
+    const root = repoWith(many);
+    await planReview({ output: "r.md", judge: false }, root);
+    const runId = readdirSync(join(root, RUNS_DIR)).find((n) => !n.startsWith("."))!;
+    expect(await finalizeRun(runId, root)).not.toContain("were not reviewed");
+  });
+
+  it("the report verdict is followed by the not-reviewed files, and stays PASS", () => {
+    const md = renderReport({ "a.ts": [] }, "", "en", "major", undefined, ["vendor/x.js", "yarn.lock"]);
+    const at = md.indexOf("Verdict: PASS");
+    expect(at).toBeGreaterThan(-1);
+    const after = md.slice(at);
+    expect(after).toContain("2 file(s) were not reviewed (generated)");
+    expect(after).toContain("- vendor/x.js");
+    expect(after).toContain("- yarn.lock");
+  });
+
+  it("no warning when nothing was skipped or there is no gate", () => {
+    expect(renderReport({ "a.ts": [] }, "", "en", "major")).not.toContain("not reviewed");
+    expect(renderReport({ "a.ts": [] }, "", "en", undefined, undefined, ["x.lock"])).not.toContain("not reviewed");
+  });
+
+  it("the HTML report carries the same warning", () => {
+    const ctx = {
+      command: "",
+      settings: [],
+      startedAt: new Date(),
+      finishedAt: new Date(),
+      files: [{ path: "a.ts", status: "done" as const, units: 1 }],
+      notReviewed: ["vendor/x.js"],
+    };
+    const html = renderHtmlReport({ "a.ts": [] }, "", "en", "major", undefined, new Date(), undefined, undefined, ctx);
+    expect(html).toContain("1 file(s) were not reviewed (generated)");
+    expect(html).toContain("vendor/x.js");
+  });
+
+  it("a huge list is cut with a count", () => {
+    const files = Array.from({ length: 500 }, (_, i) => `node_modules/p${i}/i.js`);
+    const out = skippedList(files);
+    expect(out).toHaveLength(201);
+    expect(out.at(-1)).toBe("… and 300 more");
+  });
+
+  it("the single-session manifest lists the names", async () => {
+    const root = repoWith(many);
+    await startReview({ output: "m.md" }, root, "gen");
+    const dir = join(root, dirname(resolveManifestPath("x")));
+    const text = readdirSync(dir).map((n) => readFileSync(join(dir, n), "utf8")).join("\n");
+    expect(text).toContain("  - vendor/lib7.js");
   });
 });

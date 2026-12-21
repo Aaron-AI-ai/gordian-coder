@@ -266,12 +266,21 @@ function latestReport(full: string, dirOnly: boolean): string | null {
   return !dirOnly && existsSync(full) ? full : null;
 }
 
+const SKIPPED_LIST_CAP = 200;
+/** Names of files left out of the review, one per entry; a huge list (a committed
+ * node_modules) is cut with a count of what is not shown. */
+export function skippedList(files: string[], total: number = files.length): string[] {
+  const shown = files.slice(0, SKIPPED_LIST_CAP);
+  return total > shown.length ? [...shown, `… and ${total - shown.length} more`] : shown;
+}
+
 export function renderReport(
   findings: Record<string, Finding[]>,
   label: string = "",
   language: string = "en",
   failOn?: Severity,
-  baseline?: Set<string>
+  baseline?: Set<string>,
+  notReviewed: string[] = []
 ): string {
   const L = LABELS[language] ?? LABELS.en;
   const files = Object.keys(findings).sort();
@@ -288,6 +297,14 @@ export function renderReport(
         : `**Verdict: FAIL** — ${v.failing} finding(s) at or above \`${failOn}\``,
       ""
     );
+    // The verdict covers only what was reviewed; name what it does not cover.
+    if (notReviewed.length) {
+      lines.push(
+        `⚠️ ${notReviewed.length} file(s) were not reviewed (generated) — the verdict does not cover them:`,
+        ...skippedList(notReviewed).map((f) => `- ${f}`),
+        ""
+      );
+    }
   }
 
   for (const file of files) {
@@ -351,7 +368,7 @@ export async function writeReport(
   context?: ReportContext
 ): Promise<string> {
   const abs = isAbsolute(path) ? path : join(cwd, path);
-  const body = renderReport(findings, label, language, failOn, baseline);
+  const body = renderReport(findings, label, language, failOn, baseline, context?.notReviewed);
   await Bun.write(abs, appendix ? `${body}\n${appendix}` : body);
   await Bun.write(
     htmlReportPath(abs),
@@ -366,6 +383,7 @@ export interface ManifestMeta {
   excludes: string[];
   outsideCwd?: number; // changed files above the review folder, not reviewed
   generatedSkipped?: number; // lock/minified/vendor/build-generated files left out
+  generatedFiles?: string[]; // their names (listed in the report)
   rubricSources?: Record<string, string>; // category → rule file | "built-in defaults"
   generatedAt?: string; // UTC timestamp recorded in the body (filename stays date-free)
 }
@@ -381,6 +399,7 @@ function contextLines(targets: string[], meta: ManifestMeta, filesHeading: strin
     `- Excludes: ${meta.excludes.length ? meta.excludes.join(", ") : "none"}`,
     ...(meta.outsideCwd ? [`- Outside this folder (not reviewed): ${meta.outsideCwd} changed file(s)`] : []),
     ...(meta.generatedSkipped ? [`- Skipped as generated: ${meta.generatedSkipped} file(s)`] : []),
+    ...(meta.generatedFiles?.length ? skippedList(meta.generatedFiles, meta.generatedSkipped).map((f) => `  - ${f}`) : []),
     ...(meta.rubricSources
       ? [
           `- Rubric: ${Object.entries(meta.rubricSources)

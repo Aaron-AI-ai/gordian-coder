@@ -274,7 +274,7 @@ export async function planReview(args: PlanReviewArgs, cwd: string, sessionId?: 
     criteriaIdentity: reviewCriteriaIdentity(cwd),
     excludes: [...(config.exclude ?? []), ...(args.exclude ?? [])],
     ...(outsideCwd ? { outsideCwd } : {}),
-    ...(generated.length ? { generatedSkipped: generated.length, generatedSample: generated.slice(0, 5) } : {}),
+    ...(generated.length ? { generatedSkipped: generated.length, generatedFiles: generated } : {}),
     ...(config.fcqFix === true ? { fcqFix: true } : {}),
     input: planInput(args),
     ...(sessionId ? { createdBy: sessionId } : {}),
@@ -464,7 +464,7 @@ export function renderPlanInstructions(meta: RunMeta, cwd: string): string {
     settingsLine,
     reportLine,
     ...(meta.outsideCwd ? [`⚠️ ${outsideNote(meta.outsideCwd)}`] : []),
-    ...(meta.generatedSkipped ? [`ℹ️ ${generatedNote(meta.generatedSample ?? [], meta.generatedSkipped)}`] : []),
+    ...(meta.generatedSkipped ? [`ℹ️ ${generatedNote(meta.generatedFiles ?? meta.generatedSample ?? [], meta.generatedSkipped)}`] : []),
     ...(split
       ? [`Units (spawn in this order; a large file is split into segment units — ONE f-reviewer per unit):`]
       : []),
@@ -652,6 +652,10 @@ export async function finalizeRun(runId: string, cwd: string, sessionId?: string
         ? ` Verdict: PASS (failOn: ${meta.failOn}).`
         : ` Verdict: FAIL — ${v.failing} finding(s) at/above ${meta.failOn}.`;
     }
+    // The verdict covers only what was reviewed. Say so next to it.
+    if (meta.generatedSkipped) {
+      gate += ` ⚠️ ${meta.generatedSkipped} file(s) were not reviewed (generated) — the verdict does not cover them.`;
+    }
   }
 
   // Name the report by runId, not just label: runId is claimed under an
@@ -676,6 +680,7 @@ export async function finalizeRun(runId: string, cwd: string, sessionId?: string
     excludes: meta.excludes ?? [],
     outsideCwd: meta.outsideCwd,
     generatedSkipped: meta.generatedSkipped,
+    generatedFiles: meta.generatedFiles ?? meta.generatedSample,
     rubricSources: rubric,
     generatedAt: manifestTimestamp(new Date(meta.createdAt)),
   });
@@ -711,6 +716,7 @@ export async function finalizeRun(runId: string, cwd: string, sessionId?: string
     startedAt: new Date(meta.createdAt),
     finishedAt,
     files: meta.targets.map((file) => ({ path: file, status: statusOf(file), units: unitsOf(file).length })),
+    notReviewed: meta.generatedFiles ?? meta.generatedSample,
   };
   await writeReport(
     path,

@@ -44,6 +44,8 @@ export interface ReportContext {
   startedAt: Date;
   finishedAt: Date;
   files: { path: string; status: FileStatus; units: number }[];
+  /** Files skipped as generated: the verdict does not cover them. */
+  notReviewed?: string[];
 }
 
 /** "1h 02m 05s" / "12m 30s" / "45s" — whole seconds; a review never needs ms. */
@@ -116,6 +118,7 @@ interface HtmlLabels {
   none: string;
   verdictPass: (s: string) => string;
   verdictFail: (n: number, s: string) => string;
+  notReviewed: (n: number) => string;
   generated: string;
   source: string; // toolbar label for the source filter
   aiGroup: string; // heading of the reviewer's own findings inside a file block
@@ -165,6 +168,7 @@ const LABELS: Record<string, HtmlLabels> = {
     none: "없음",
     verdictPass: (s) => `판정: 통과 — 기준(${s} 이상) 위반 없음`,
     verdictFail: (n, s) => `판정: 실패 — ${s} 이상 ${n}건`,
+    notReviewed: (n) => `⚠️ 생성 파일 ${n}개는 리뷰하지 않았습니다 — 판정에 포함되지 않음`,
     generated: "생성",
     source: "출처",
     aiGroup: "AI 리뷰",
@@ -209,6 +213,7 @@ const LABELS: Record<string, HtmlLabels> = {
     none: "none",
     verdictPass: (s) => `Verdict: PASS — nothing at or above ${s}`,
     verdictFail: (n, s) => `Verdict: FAIL — ${n} finding(s) at or above ${s}`,
+    notReviewed: (n) => `⚠️ ${n} file(s) were not reviewed (generated) — the verdict does not cover them`,
     generated: "Generated",
     source: "Source",
     aiGroup: "AI review",
@@ -253,6 +258,7 @@ const LABELS: Record<string, HtmlLabels> = {
     none: "なし",
     verdictPass: (s) => `判定: 合格 — ${s} 以上の違反なし`,
     verdictFail: (n, s) => `判定: 不合格 — ${s} 以上 ${n}件`,
+    notReviewed: (n) => `⚠️ 生成ファイル ${n} 件はレビューしていません — 判定の対象外`,
     generated: "生成",
     source: "出処",
     aiGroup: "AIレビュー",
@@ -555,7 +561,12 @@ export function renderHtmlReport(
           return `<div class="verdict ${v.pass ? "pass" : "fail"}" role="status">${esc(
             v.pass ? L.verdictPass(failOn) : L.verdictFail(v.failing, failOn)
           )}</div>`;
-        })()
+        })() +
+        (context?.notReviewed?.length
+          ? `<div role="note" style="margin-top:8px;font-size:13px">${esc(L.notReviewed(context.notReviewed.length))}: ${esc(
+              context.notReviewed.slice(0, 200).join(", ")
+            )}${context.notReviewed.length > 200 ? esc(` … +${context.notReviewed.length - 200}`) : ""}</div>`
+          : "")
       : "",
     STATS: (context
       ? [

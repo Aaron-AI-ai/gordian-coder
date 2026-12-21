@@ -468,6 +468,7 @@ async function startReviewUnlocked(
     excludes,
     outsideCwd,
     generatedSkipped: generated.length,
+    generatedFiles: generated,
     rubricSources: rubricSources(cwd),
     generatedAt: manifestTimestamp(),
   };

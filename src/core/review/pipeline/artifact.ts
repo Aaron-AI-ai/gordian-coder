@@ -194,7 +194,8 @@ export interface RunMeta {
   outsideCwd?: number;
   /** Generated files (lock, minified, vendor…) left out of the run, and a few of their names. */
   generatedSkipped?: number;
-  generatedSample?: string[];
+  generatedSample?: string[]; // old runs only; new runs keep the whole list in generatedFiles
+  generatedFiles?: string[]; // every file skipped as generated, so the report can name them
   /** Static analysis (fcq) step outcome; absent when not enabled for the run. */
   fcq?: FcqRunStatus;
   /** Config `fcqFix`: reviewers must write a TO-BE fix for every fcq hit, not
@@ -233,6 +234,7 @@ export const RunMetaSchema: z.ZodType<RunMeta> = z.object({
   outsideCwd: z.number().int().min(0).optional(),
   generatedSkipped: z.number().int().min(0).optional(),
   generatedSample: z.array(z.string()).optional(),
+  generatedFiles: z.array(z.string()).optional(),
   fcq: FcqRunStatusSchema.optional(),
   fcqFix: z.boolean().optional(),
   input: RunInputSchema.optional(),
