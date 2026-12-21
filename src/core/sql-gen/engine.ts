@@ -82,7 +82,7 @@ export interface SqlWorkflowSpec {
   check(session: SqlSession): string[];
   noteTool?(session: SqlSession, tool: string, output: string, args: Record<string, unknown>): void;
   /** Why this otherwise complete plan is refused. */
-  planProblem?(session: SqlSession, inputs: SqlPlanInputs): string | undefined;
+  planProblem?(session: SqlSession, inputs: SqlPlanInputs, note: string): string | undefined;
   /** Added to the generate guide when the plan is approved. */
   approvedText?(session: SqlSession): string | undefined;
   /** Why a pass is not taken yet; does not count as rework. */
@@ -215,7 +215,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
       const uri = `fico://databases/${inputs.db_id}/tables/${unfetched.join(",")}/info`;
       return `Rejected: the schema was not fetched successfully for: ${names}. Read ${uri} from ${MCP_SERVER} with read_mcp_resource first. If it returns an error, tell the user the error and END YOUR TURN. Never plan, or invent columns, without the schema.`;
     }
-    const refused = spec.planProblem?.(session, inputs);
+    const refused = spec.planProblem?.(session, inputs, input.note ?? "");
     if (refused) return refused;
     session.inputs = inputs;
     session.plan = input.note;

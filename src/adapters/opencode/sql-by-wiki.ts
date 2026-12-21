@@ -30,6 +30,20 @@ export function planInputs(args: Record<string, unknown>): Record<string, unknow
   return found.length ? Object.fromEntries(found) : undefined;
 }
 
+/**
+ * The plan the model wrote in this turn's reply. Seen live: a model shows a long plan and then
+ * submits it without the note, again and again, instead of writing it a second time.
+ */
+export async function planInReply(client: PluginInput["client"], sessionID: string): Promise<string | undefined> {
+  try {
+    const messages = (await client.session.messages({ path: { id: sessionID } })).data ?? [];
+    const turn = messages.slice(messages.findLastIndex((m) => m.info.role === "user") + 1);
+    return turn.flatMap((m) => m.parts.flatMap((p) => (p.type === "text" && p.text.includes(wf.OPEN_POINTS) ? [p.text] : []))).at(-1);
+  } catch {
+    return undefined;
+  }
+}
+
 export function createSqlByWikiModule(input: PluginInput): OpenCodeModule {
   const { stopIfLooping, toolAfter: idleToolAfter, ...hooks } = workflowHooks(input, wf);
   const toolAfter: ToolResultHook = (toolName, sessionID, metadata, output, args) => {
@@ -65,7 +79,10 @@ export function createSqlByWikiModule(input: PluginInput): OpenCodeModule {
           sql: z.string().optional().describe("generate only: every SQL statement, separated by `;`"),
         },
         execute: async (args, ctx) => {
-          const result = wf.completeStage(ctx.sessionID, { ...args, inputs: planInputs(args) } as SqlStageInput);
+          const session = wf.getSession(ctx.sessionID);
+          const unsubmitted = args.stage === "plan" && !args.note && session?.stage === "plan" && !session.plan;
+          const note = unsubmitted ? await planInReply(input.client, ctx.sessionID) : args.note;
+          const result = wf.completeStage(ctx.sessionID, { ...args, note, inputs: planInputs(args) } as SqlStageInput);
           stopIfLooping(ctx.sessionID);
           return result;
         },

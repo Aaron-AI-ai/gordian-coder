@@ -22,6 +22,10 @@ The plugin enforces four stages and names the next one in every stage result.
 
 A wiki description is written by a model and can be wrong. The SQL itself and `xml_title` win.
 
+## Ask what changes the result
+
+Before you submit the plan, read `docs/open-points.md` and go through the points that fit the query: continue key, `%`, empty parameters, undefined code values, similar columns, missing or duplicate joined rows, and for a change the affected rows, blank values and history columns. The plan ends with `## 확인할 기준`: each point the request leaves open, your choice, and what differs otherwise. The user settles them with the approval. Never decide one silently.
+
 ## Rules that win over the found SQL
 
 1. The outer SELECT has `WHERE 1=1`, then one condition per line starting with `AND`. In a set operation every branch has it. Subqueries and CTE bodies need not.
