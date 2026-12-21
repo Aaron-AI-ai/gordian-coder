@@ -25,7 +25,7 @@ PostgreSQL uses `WITH RECURSIVE` and needs a depth limit or a visited check when
 
 ## MERGE
 
-- PostgreSQL has `MERGE` from version 15. For an older or unknown version use `INSERT ... ON CONFLICT (<primary key>) DO UPDATE SET col = EXCLUDED.col`, and plan it as `insert`.
+- Plan it as `merge`. On PostgreSQL write `INSERT ... ON CONFLICT (<primary key>) DO UPDATE SET col = EXCLUDED.col`: it works on every version, `MERGE` only from 15. Use `MERGE` there only when the user asks for that keyword and the database accepts it; when it answers `syntax error at or near "MERGE"`, submit the `ON CONFLICT` form instead and tell the user why.
 - `ON` names the whole primary key. Never update a column that is in `ON`.
 - Oracle's source without a table is `USING (SELECT #{a} A FROM DUAL) S`.
 

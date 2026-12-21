@@ -62,6 +62,11 @@ describe("plan", () => {
     expect(report()).toContain("참고 SQL: 없음");
   });
 
+  test("a plan without inputs is shown the argument, filled with what was fetched", () => {
+    find();
+    expect(completeStage(SID, { stage: "plan", note: "p" })).toContain('"db_id":"pg","dbms":"oracle | postgresql","tables":["od_tbt_ord"]');
+  });
+
   test('"none" is a valid answer when nothing found is similar', () => {
     wiki();
     find();
@@ -87,6 +92,13 @@ describe("verify", () => {
     const text = report();
     expect(text).toContain(`참고 SQL: ${KEY}`);
     expect(text).toContain("통과 1, 오류 0, 확인 못 함 0");
+  });
+
+  test("a pass without a note is taken, a fail without one is not", () => {
+    completeStage(SID, { stage: "generate", sql: SQL });
+    explain(SQL, { valid: true });
+    expect(completeStage(SID, { stage: "verify", result: "fail" })).toContain("needs a `note`");
+    expect(completeStage(SID, { stage: "verify", result: "pass" })).toContain("Verification passed");
   });
 
   test("a database error goes back to generate with its message", () => {

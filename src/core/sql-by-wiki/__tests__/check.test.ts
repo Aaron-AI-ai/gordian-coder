@@ -33,6 +33,12 @@ describe("checkStatements", () => {
     ["nothing", " -- only a comment", "no SQL"],
   ])("refuses %s", (_name, sql, message) => expect(check(sql).join("\n")).toContain(message));
 
+  test("an upsert, not a plain insert, fulfils a planned merge", () => {
+    const upsert = "INSERT INTO a (k, v) VALUES (#{k}, #{v}) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v";
+    expect(checkStatements(upsert, ["a"], ["merge"])).toEqual([]);
+    expect(checkStatements("INSERT INTO a (k) VALUES (#{k})", ["a"], ["merge"]).join()).toContain("not in the plan");
+  });
+
   test("a kind that was not planned is refused", () => {
     expect(checkStatements("DELETE FROM a WHERE k = 1", ["a"], ["select"]).join()).toContain("not in the plan");
   });
@@ -51,6 +57,14 @@ describe("styleProblems", () => {
     expect(styleProblems("SELECT K FROM A WHERE 1=1 AND K = /*!type char(20)*/ /*!계좌번호*/ #{k}", [HOUSE])).toEqual([]);
     expect(styleProblems("select k from a where 1=1 and k = #{k}", [HOUSE])).toHaveLength(3);
   });
+  test("the comma goes where every reference puts it", () => {
+    const trailing = "SELECT A, /* a */\n  B\nFROM T";
+    const leading = "SELECT A\n  , B\nFROM T";
+    expect(styleProblems(leading, [trailing])).toEqual(["Style: the referenced SQL puts the comma at the end of the line."]);
+    expect(styleProblems(trailing, [trailing])).toEqual([]);
+    expect(styleProblems(leading, [trailing, leading])).toEqual([]);
+  });
+
   test("asks nothing the references do not do", () => {
     expect(styleProblems("SELECT K FROM A WHERE K = #{k}", ["SELECT K FROM A WHERE K = #{k}"])).toEqual([]);
     expect(styleProblems("select k from a where k = #{k}", [])).toEqual([]);

@@ -74,6 +74,10 @@ export interface SqlWorkflowSpec {
   REPORT_DIR: string;
   QUERY_TYPES: readonly QueryType[];
   STAGES: Record<SqlStageId, Stage>;
+  /** The stage tool takes the plan's inputs beside `note`, not in an `inputs` object. */
+  FLAT_INPUTS?: boolean;
+  /** Recorded for a pass reported without a note; a command without it refuses such a pass. */
+  PASS_NOTE?: string;
   /** Problems of the submitted SQL when the model reports a pass; any sends it back to generate. */
   check(session: SqlSession): string[];
   noteTool?(session: SqlSession, tool: string, output: string, args: Record<string, unknown>): void;
@@ -177,6 +181,21 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     return missing;
   }
 
+  /** The arguments to add, filled with what the session already knows: a model that left them out does not see where they go. */
+  function inputsExample(session: SqlSession, given: Partial<SqlPlanInputs> | undefined): string {
+    const fetched = [...session.fetched].map((f) => f.split("/"));
+    const example = {
+      db_id: given?.db_id ?? fetched[0]?.[0] ?? "<db_id>",
+      dbms: given?.dbms ?? DBMS.join(" | "),
+      tables: given?.tables ?? (fetched.length ? fetched.map((f) => f[1]) : ["<table>"]),
+      query_types: given?.query_types ?? [spec.QUERY_TYPES.join(" | ")],
+      ...(session.found ? { references: given?.references ?? (session.found.size ? ["<key>"] : ["none"]) } : {}),
+    };
+    const json = JSON.stringify(example);
+    if (spec.FLAT_INPUTS) return `They are arguments of the call beside \`stage\` and \`note\`, not part of the note text: ${json.slice(1, -1)}`;
+    return `They go in the \`inputs\` argument, an object beside \`stage\` and \`note\`, not in the note text: "inputs": ${json}`;
+  }
+
   function sameInputs(a: Partial<SqlPlanInputs>, b: SqlPlanInputs | undefined): boolean {
     const list = (v: unknown): string => strings(v).sort().join("\n");
     return a.db_id?.trim() === b?.db_id && a.dbms === b?.dbms && list(a.tables) === list(b?.tables) && list(a.query_types) === list(b?.query_types) && list(a.references) === list(b?.references);
@@ -186,7 +205,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     const missing = missingInputs(input.inputs);
     if (missing.length > 0) {
       const fields = missing.map((field) => `- ${field}: ${required[field]}`).join("\n");
-      return `Rejected: required input is missing or invalid.\n${fields}\nFind what the request or ${MCP_SERVER} can tell you. Ask the user for the rest and END YOUR TURN; do not guess. Then submit the plan again.`;
+      return `Rejected: required input is missing or invalid.\n${fields}\n${inputsExample(session, input.inputs)}\nFind what the request or ${MCP_SERVER} can tell you. Ask the user for the rest and END YOUR TURN; do not guess. Then submit the plan again.`;
     }
     const raw = input.inputs as SqlPlanInputs;
     const inputs: SqlPlanInputs = { db_id: raw.db_id.trim(), dbms: raw.dbms, tables: strings(raw.tables), query_types: strings(raw.query_types) as QueryType[], references: strings(raw.references) };
@@ -246,12 +265,13 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
 
   function completeVerify(session: SqlSession, input: SqlStageInput): string {
     if (!input.result) return `Rejected: verify needs \`result\` ("pass" or "fail").`;
-    if (!input.note) return "Rejected: verify needs a `note` with the findings per rule.";
+    const note = input.note || (input.result === "pass" ? spec.PASS_NOTE : undefined);
+    if (!note) return "Rejected: verify needs a `note` with the findings per rule.";
     if (input.result === "pass") {
       const refused = spec.verifyProblem?.(session);
       if (refused) return refused;
     }
-    session.verifyNote = input.note;
+    session.verifyNote = note;
 
     const problems = input.result === "pass" ? spec.check(session) : [];
     if (input.result === "pass" && problems.length === 0) {

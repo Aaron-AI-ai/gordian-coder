@@ -43,7 +43,7 @@ When found SQLs differ in style, follow the one closest to the request, not a mi
 
 ## No wiki, or nothing similar
 
-Continue with the schema alone: submit `references: ["none"]` when results came back but none is similar. Write upper-case keywords, one column per line, and `/*!type <type>*/ /*!<Korean name>*/` before each parameter. Tell the user no existing SQL was followed.
+Continue with the schema alone: submit `references` = `["none"]` when results came back but none is similar. Write upper-case keywords, one column per line, and `/*!type <type>*/ /*!<Korean name>*/` before each parameter. Tell the user no existing SQL was followed.
 
 ## Complex queries
 

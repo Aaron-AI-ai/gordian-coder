@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Hooks, PluginInput } from "@opencode-ai/plugin";
 import { createModules } from "../modules";
-import { createSqlByWikiModule } from "../sql-by-wiki";
+import { createSqlByWikiModule, planInputs } from "../sql-by-wiki";
 import * as wf from "../../../core/sql-by-wiki/workflow";
 
 const SID = "ses-by-wiki";
@@ -15,6 +15,12 @@ describe("sql-by-wiki module", () => {
     const cfg = {} as Parameters<NonNullable<Hooks["config"]>>[0];
     await createSqlByWikiModule(input).config!(cfg);
     expect(cfg.command!["f-sql-query-by-wiki"]!.template).toContain(wf.SEARCH_TOOL);
+  });
+
+  test("plan inputs are read flat, nested, or under a garbled name", () => {
+    expect(planInputs({ stage: "plan", note: "p", user_approved: true })).toBeUndefined();
+    expect(planInputs({ db_id: "pg", tables: ["t"] })).toEqual({ db_id: "pg", tables: ["t"] });
+    expect(planInputs({ inputs: { db_id: "pg", query_types: [], "query_types明细": [], query_typesx: "select" } })).toEqual({ db_id: "pg", query_types: ["select"] });
   });
 
   test("a search and an EXPLAIN in the session are recorded, writes are blocked", async () => {

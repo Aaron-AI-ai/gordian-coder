@@ -62,7 +62,9 @@ export function checkStatements(sql: string, tables: string[], types: readonly Q
       problems.push(`Only ${types.join(", ")} statements are allowed: ${head}`);
       continue;
     }
-    if (!types.includes(kind)) problems.push(`A ${kind} statement is not in the plan (${types.join(", ")}): ${head}`);
+    // PostgreSQL before 15 has no MERGE, so a planned merge may be an upsert.
+    const upsert = kind === "insert" && /\bON\s+CONFLICT\b/i.test(text) && types.includes("merge");
+    if (!types.includes(kind) && !upsert) problems.push(`A ${kind} statement is not in the plan (${types.join(", ")}): ${head}`);
     if (/\(\s*(?:INSERT|UPDATE|DELETE|MERGE)\b/i.test(text)) problems.push(`Write data changes as their own statement, not inside another one: ${head}`);
     if (/\bSELECT\s+(?:DISTINCT\s+|ALL\s+)?\*|\b\w+\.\*/i.test(text)) problems.push(`SELECT * is not allowed, list the columns: ${head}`);
     if (kind === "select") {
@@ -87,6 +89,8 @@ interface Style {
   /** ...and with a Korean name comment in front. */
   named?: number;
   upper: boolean;
+  /** Where a list breaks its lines; undefined when no line starts or ends with a comma. */
+  comma?: "leading" | "trailing";
 }
 
 const KEYWORDS = /\b(?:select|from|where|and|insert|into|update|set|delete|merge|join|order|group|by)\b/gi;
@@ -94,8 +98,11 @@ const KEYWORDS = /\b(?:select|from|where|and|insert|into|update|set|delete|merge
 function styleOf(sql: string): Style {
   const before = [...sql.matchAll(/((?:\/\*(?:(?!\*\/)[\s\S])*\*\/\s*)*)#\{/g)].map((m) => m[1]!);
   const share = (re: RegExp): number | undefined => (before.length ? before.filter((b) => re.test(b)).length / before.length : undefined);
-  const words = plain(sql).match(KEYWORDS) ?? [];
-  return { typed: share(/\/\*!?\s*type\b/i), named: share(/[가-힣]/), upper: words.every((w) => w === w.toUpperCase()) };
+  const code = plain(sql);
+  const leading = code.match(/^[ \t]*,/gm)?.length ?? 0;
+  const trailing = code.match(/,[ \t]*$/gm)?.length ?? 0;
+  const words = code.match(KEYWORDS) ?? [];
+  return { typed: share(/\/\*!?\s*type\b/i), named: share(/[가-힣]/), upper: words.every((w) => w === w.toUpperCase()), comma: leading === trailing ? undefined : leading > trailing ? "leading" : "trailing" };
 }
 
 /** Where `sql` leaves the habits most of the referenced SQL shares. */
@@ -110,6 +117,8 @@ export function styleProblems(sql: string, references: string[]): string[] {
   const out: string[] = [];
   if (mine.typed !== undefined && mine.typed < 0.5 && most(styles.map((s) => s.typed))) out.push("Style: the referenced SQL writes the column type before each parameter, e.g. `/*!type char(20)*/ #{acntNo}`. Do the same, in the exact form of the reference.");
   if (mine.named !== undefined && mine.named < 0.5 && most(styles.map((s) => s.named))) out.push("Style: the referenced SQL writes the Korean name before each parameter, e.g. `/*!계좌번호*/ #{acntNo}`. Do the same, in the exact form of the reference.");
+  const commas = new Set(styles.flatMap((s) => s.comma ?? []));
+  if (mine.comma && commas.size === 1 && !commas.has(mine.comma)) out.push(`Style: the referenced SQL puts the comma at the ${commas.has("leading") ? "start" : "end"} of the line.`);
   if (!mine.upper && styles.every((s) => s.upper)) out.push("Style: the referenced SQL writes SQL keywords in upper case.");
   return out;
 }

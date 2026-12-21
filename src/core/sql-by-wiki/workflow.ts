@@ -29,13 +29,13 @@ export const STAGES: Record<SqlStageId, Stage> = {
       "Read `fico://databases` to find the `db_id` and its `dbms` (oracle or postgresql). Use the default database when the user named none, and say so in the plan.",
       `Call ${SEARCH_TOOL} with the request in the user's own business words, the tables the user named, the dbms and the query type. Search again only with different words or for another query type. No match: go on with the schema alone.`,
       "Decide the tables: the ones the user named, else the ones the found SQL uses. Read `fico://databases/{db_id}/tables/{table1,table2}/info` for all of them. If it fails, tell the user the error and END YOUR TURN. Never guess tables or columns.",
-      `Write the plan for the user in your reply: what the query does, tables, join keys and where they come from, columns with their Korean names, conditions, and which found SQL it follows and why. Then call ${STAGE_TOOL} with stage "plan", the plan as \`note\`, and \`inputs\`. Once it is accepted, END YOUR TURN.`,
+      `Write the plan for the user in your reply: what the query does, tables, join keys and where they come from, columns with their Korean names, conditions, and which found SQL it follows and why. Then call ${STAGE_TOOL} with stage "plan", the plan as \`note\`, db_id, dbms, tables, query_types and references. Once it is accepted, END YOUR TURN.`,
       `After the user approves, call ${STAGE_TOOL} with stage "plan" and user_approved=true. If they ask for changes, submit a new \`note\` and ask again.`,
     ],
     tools: ["skill", SEARCH_TOOL, "read", "list_mcp_resources", "read_mcp_resource"],
     mcp: [`${MCP_SERVER}: fico://databases`, `${MCP_SERVER}: fico://databases/{db_id}/tables/{table1,table2}/info`],
     blocked: [...WRITES, "bash"],
-    finish: `\`note\` = the plan with \`inputs\` = db_id, dbms, tables, query_types and references (keys of the found SQL you follow, or ["${NONE}"] when none is similar), then \`user_approved\` = true after the user's reply`,
+    finish: `\`note\` = the plan, with db_id, dbms, tables, query_types and references (keys of the found SQL you follow, or ["${NONE}"] when none is similar), then \`user_approved\` = true after the user's reply`,
   },
   generate: {
     goal: "Write the approved queries in the style of the referenced SQL, show them, and submit them.",
@@ -89,6 +89,8 @@ const workflow = createSqlWorkflow({
   REPORT_DIR,
   QUERY_TYPES,
   STAGES,
+  FLAT_INPUTS: true,
+  PASS_NOTE: "모델이 점검 내용을 따로 남기지 않음 (규칙, 스타일, DB 확인은 플러그인이 검사)",
 
   check(session) {
     const sql = session.sql ?? "";
@@ -110,7 +112,7 @@ const workflow = createSqlWorkflow({
   planProblem(session, inputs) {
     if (!session.found) return `Rejected: search the SQL wiki first. Call ${SEARCH_TOOL} with the request in business words, tables, dbms and query_type, then submit the plan again.`;
     const given = inputs.references ?? [];
-    if (session.found.size > 0 && given.length === 0) return `Rejected: \`inputs.references\` is missing. Name the found SQL the plan follows, or ["${NONE}"] when none is similar:\n${[...session.found].map((k) => `- ${k}`).join("\n")}`;
+    if (session.found.size > 0 && given.length === 0) return `Rejected: \`references\` is missing. Name the found SQL the plan follows, or ["${NONE}"] when none is similar:\n${[...session.found].map((k) => `- ${k}`).join("\n")}`;
     const unknown = given.filter((k) => k !== NONE && !session.found!.has(k));
     if (unknown.length > 0) return `Rejected: ${unknown.join(", ")} did not come from ${SEARCH_TOOL}. Use the keys it returned, or ["${NONE}"].`;
     return undefined;

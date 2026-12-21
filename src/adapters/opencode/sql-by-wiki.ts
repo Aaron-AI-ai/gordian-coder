@@ -13,6 +13,23 @@ import { workflowHooks } from "./workflow-module";
 const z = tool.schema;
 const dbms = z.enum(["oracle", "postgresql"]);
 
+const FIELDS = ["db_id", "dbms", "tables", "query_types", "references"];
+const filled = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== "");
+
+/**
+ * The plan's inputs out of the call. Seen live: a model nests them in `inputs` all the same, or
+ * garbles a name past its end (`query_types明细`), so such a key counts when the real one is empty.
+ */
+export function planInputs(args: Record<string, unknown>): Record<string, unknown> | undefined {
+  const nested = args.inputs !== null && typeof args.inputs === "object" ? (args.inputs as Record<string, unknown>) : {};
+  const all = Object.entries({ ...nested, ...args });
+  const found = FIELDS.flatMap((field) => {
+    const hit = all.find(([k, v]) => k === field && filled(v)) ?? all.find(([k, v]) => k.startsWith(field) && filled(v));
+    return hit ? [[field, field.endsWith("s") && field !== "dbms" && typeof hit[1] === "string" ? [hit[1]] : hit[1]]] : [];
+  });
+  return found.length ? Object.fromEntries(found) : undefined;
+}
+
 export function createSqlByWikiModule(input: PluginInput): OpenCodeModule {
   const { stopIfLooping, toolAfter: idleToolAfter, ...hooks } = workflowHooks(input, wf);
   const toolAfter: ToolResultHook = (toolName, sessionID, metadata, output, args) => {
@@ -38,22 +55,17 @@ export function createSqlByWikiModule(input: PluginInput): OpenCodeModule {
         args: {
           stage: z.enum(["plan", "generate", "verify", "report"]).describe("The stage being finished"),
           note: z.string().optional().describe("plan: the plan. verify: the findings. report: the summary."),
-          inputs: z
-            .object({
-              db_id: z.string().optional(),
-              dbms: dbms.optional(),
-              tables: z.array(z.string()).optional().describe("Every table the queries use (schema already fetched)"),
-              query_types: z.array(z.enum(wf.QUERY_TYPES)).optional(),
-              references: z.array(z.string()).optional().describe(`Keys from ${wf.SEARCH_TOOL} the SQL follows, or ["none"]`),
-            })
-            .optional()
-            .describe("plan only: the required inputs, submitted with the plan"),
-          user_approved: z.boolean().optional().describe("plan only: true once the user has approved the plan"),
+          db_id: z.string().optional().describe("plan, with the note: database id"),
+          dbms: dbms.optional().describe("plan, with the note"),
+          tables: z.array(z.string()).optional().describe("plan, with the note: every table the queries use (schema already fetched)"),
+          query_types: z.array(z.enum(wf.QUERY_TYPES)).optional().describe("plan, with the note"),
+          references: z.array(z.string()).optional().describe(`plan, with the note: keys from ${wf.SEARCH_TOOL} the SQL follows, or ["none"]`),
+          user_approved: z.boolean().optional().describe("plan only: true once the user has approved the recorded plan. Leave it out when submitting a plan."),
           result: z.enum(["pass", "fail"]).optional().describe("verify only"),
           sql: z.string().optional().describe("generate only: every SQL statement, separated by `;`"),
         },
         execute: async (args, ctx) => {
-          const result = wf.completeStage(ctx.sessionID, args as SqlStageInput);
+          const result = wf.completeStage(ctx.sessionID, { ...args, inputs: planInputs(args) } as SqlStageInput);
           stopIfLooping(ctx.sessionID);
           return result;
         },
