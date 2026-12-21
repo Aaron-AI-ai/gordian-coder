@@ -49,12 +49,15 @@ describe("build-fix module", () => {
       { mode: 0o755 }
     );
     const t = createBuildFixModule(input(d)).tools[BUILD_FIX_TOOL]!;
-    const asks: Array<{ permission: string; patterns: string[] }> = [];
-    const ctx = { sessionID: "s", ask: async (a: { permission: string; patterns: string[] }) => void asks.push(a) };
+    const asks: Array<{ permission: string; patterns: string[]; always: string[] }> = [];
+    const ctx = { sessionID: "s", ask: async (a: { permission: string; patterns: string[]; always: string[] }) => void asks.push(a) };
     const out = await t.execute({}, ctx as never);
     expect(asks).toHaveLength(1);
     expect(asks[0].permission).toBe("bash");
-    expect(asks[0].patterns[0]).toContain("compileJava");
+    // the form a user's bash rule is written in, and the resolved one: a deny on either applies
+    expect(asks[0].patterns).toContain("./gradlew compileJava compileTestJava --continue --console=plain -q");
+    expect(asks[0].patterns).toContain(`${join(d, "gradlew")} compileJava compileTestJava --continue --console=plain -q`);
+    expect(asks[0].always).toEqual(asks[0].patterns);
     expect(String(out)).toContain("1 error(s) in 1 file(s)");
     expect(String(out)).toContain("src/A.java");
     expect(String(out)).toContain("class Foo");

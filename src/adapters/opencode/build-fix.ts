@@ -34,6 +34,16 @@ Free-form arguments: $ARGUMENTS
 
 Finish with a short list: the files you changed and what was wrong in each.`;
 
+/** The command as a user's bash rule would be written ("./gradlew …") and as it
+ * runs (the wrapper's absolute path); a rule on either form must apply. */
+export function commandForms(argv: string[], cwd: string): string[] {
+  const resolved = argv.join(" ");
+  const prefix = cwd.endsWith("/") || cwd.endsWith("\\") ? cwd : `${cwd}${cwd.includes("\\") ? "\\" : "/"}`;
+  if (!argv[0].startsWith(prefix)) return [resolved];
+  const typed = [`./${argv[0].slice(prefix.length)}`, ...argv.slice(1)].join(" ");
+  return [typed, resolved];
+}
+
 export function createBuildFixModule(input: PluginInput): OpenCodeModule {
   return {
     tools: {
@@ -52,7 +62,10 @@ export function createBuildFixModule(input: PluginInput): OpenCodeModule {
           scanBuild(ctx.sessionID, input.directory, {
             command: args.command,
             // Running the build is running project code: it gets the user's bash policy.
-            authorize: (argv) => ctx.ask({ permission: "bash", patterns: [argv.join(" ")], always: [argv.join(" ")], metadata: {} }),
+            authorize: (argv) => {
+              const forms = commandForms(argv, input.directory);
+              return ctx.ask({ permission: "bash", patterns: forms, always: forms, metadata: {} });
+            },
           }),
       }),
     },
