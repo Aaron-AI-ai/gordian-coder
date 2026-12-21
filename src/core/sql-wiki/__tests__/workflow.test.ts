@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { completeStage, endSession, gateTool, getSession, noteUserMessage, startSession } from "../workflow";
 import * as enrich from "../enrich";
-import { unitCall } from "../units";
+import { UNIT_REJECT_LIMIT, unitCall, unitLooping } from "../units";
 import { project, write } from "./fixtures";
 
 const SID = "kb-1";
@@ -128,6 +128,21 @@ describe("describe and report", () => {
     expect(unitCall({ mode: "describe", wiki: out(), docs: [doc("../x")] })).toStartWith("Rejected");
     expect(unitCall({ mode: "describe", wiki: out(), docs: keys().map(doc) })).toStartWith("Saved 4.");
     expect(completeStage(SID, { stage: "describe" })).toContain("Current stage: report");
+  });
+
+  test("a worker that sends neither keys nor docs is told what to send, and stopped when it repeats", () => {
+    plan();
+    approve();
+    const empty = unitCall({ mode: "describe", wiki: out() });
+    expect(empty).toStartWith("Rejected");
+    expect(empty).toContain("`keys`");
+    expect(unitCall({ mode: "describe", wiki: out(), keys: [] })).toStartWith("Rejected");
+    for (let i = 1; i < UNIT_REJECT_LIMIT; i++) expect(unitLooping("w1", empty)).toBe(false);
+    expect(unitLooping("w1", empty)).toBe(true);
+    // an accepted call, or another session, starts the count again
+    expect(unitLooping("w2", empty)).toBe(false);
+    expect(unitLooping("w2", "Saved 4.")).toBe(false);
+    for (let i = 1; i < UNIT_REJECT_LIMIT; i++) expect(unitLooping("w2", empty)).toBe(false);
   });
 
   test("the unit tool is closed once the workflow reports", () => {

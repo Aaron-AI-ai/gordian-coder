@@ -8,7 +8,7 @@ import { tool } from "@opencode-ai/plugin";
 import * as wf from "../../core/sql-wiki/workflow";
 import * as enrich from "../../core/sql-wiki/enrich";
 import { RESULT_SHAPES } from "../../core/sql-wiki/docs";
-import { UNIT_TOOL, WORKER_AGENT, unitCall } from "../../core/sql-wiki/units";
+import { UNIT_REJECT_LIMIT, UNIT_TOOL, WORKER_AGENT, unitCall, unitLooping } from "../../core/sql-wiki/units";
 import type { OpenCodeModule } from "./modules";
 import { workflowHooks } from "./workflow-module";
 
@@ -95,7 +95,15 @@ export function createSqlWikiModule(input: PluginInput): OpenCodeModule {
             .array(z.object({ key, description: description.optional(), ...Object.fromEntries(Object.entries(detail).map(([name, schema]) => [name, schema.optional()])) }))
             .optional(),
         },
-        execute: async (args) => unitCall(args as Parameters<typeof unitCall>[0]),
+        execute: async (args, ctx) => {
+          const result = unitCall(args as Parameters<typeof unitCall>[0]);
+          if (!unitLooping(ctx.sessionID, result)) return result;
+          // A worker that repeats a refused call loops until its step limit; end its session instead.
+          void input.client?.session.abort({ path: { id: ctx.sessionID } }).catch((err: unknown) => {
+            console.error(`[gordian-coder] ${UNIT_TOOL} abort(${ctx.sessionID}) failed: ${err instanceof Error ? err.message : String(err)}`);
+          });
+          throw new Error(`${result}\nRefused ${UNIT_REJECT_LIMIT} times in a row: this worker is stopped.`);
+        },
       }),
     },
     ...hooks,

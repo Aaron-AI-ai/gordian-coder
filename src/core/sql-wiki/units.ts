@@ -163,7 +163,24 @@ export function unitCall(input: { mode: Mode; wiki: string; keys?: string[]; doc
     const tail = problems.length ? `\nFix and send these again:\n${problems.join("\n")}` : "\nYour unit is saved. Answer with one short line and stop.";
     return `${saved ? "Saved" : "Rejected: saved"} ${saved}.${tail}`;
   }
-  const keys = (input.keys ?? []).filter((key) => run.keys.includes(key) && fs.existsSync(path.join(run.wiki, `${key}.md`)));
+  if (!input.keys?.length) return "Rejected: send `keys` (the keys of your unit) to read its statements, or `docs` to save them. Without either there is nothing to do. Stop.";
+  const keys = input.keys.filter((key) => run.keys.includes(key) && fs.existsSync(path.join(run.wiki, `${key}.md`)));
   if (keys.length === 0) return "Rejected: none of these keys is part of the run. Stop.";
   return renderItems(run, keys);
+}
+
+export const UNIT_REJECT_LIMIT = 3;
+// ponytail: in memory per worker session; an entry lives until that session's next accepted call.
+const rejectStreaks = new Map<string, number>();
+
+/** True once a worker session got `UNIT_REJECT_LIMIT` `Rejected` results in a row: it ignores them, so the caller aborts it. */
+export function unitLooping(sessionID: string, result: string): boolean {
+  if (!result.startsWith("Rejected")) {
+    rejectStreaks.delete(sessionID);
+    return false;
+  }
+  const streak = (rejectStreaks.get(sessionID) ?? 0) + 1;
+  if (streak < UNIT_REJECT_LIMIT) rejectStreaks.set(sessionID, streak);
+  else rejectStreaks.delete(sessionID);
+  return streak >= UNIT_REJECT_LIMIT;
 }
