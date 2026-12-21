@@ -71,7 +71,7 @@ function compile(source: string): RegExp | undefined {
   }
 }
 
-function loadGuardRules(cwd: string): GuardRule[] {
+export function loadGuardRules(cwd: string): GuardRule[] {
   const out: GuardRule[] = [];
   for (const rel of rulesDirsOf(cwd)) {
     for (const f of ruleFiles(cwd, rel)) {

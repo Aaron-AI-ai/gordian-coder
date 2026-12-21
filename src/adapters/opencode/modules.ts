@@ -20,6 +20,7 @@ import { createMapperGenModule } from "./mapper-gen";
 import { createUtilsGuideModule } from "./utils-guide";
 import { createGitWorkflowModule } from "./git-workflow";
 import { createBuildFixModule } from "./build-fix";
+import { createRuleAddModule } from "./rule-add";
 
 /** OpenCode's `command.execute.before` (raw slash-command arguments; `parts`
  * is what the model receives). Declared here because the pinned plugin SDK
@@ -66,6 +67,7 @@ const factories: Array<(input: PluginInput) => OpenCodeModule> = [
   createUtilsGuideModule,
   createGitWorkflowModule,
   createBuildFixModule,
+  createRuleAddModule,
 ];
 
 export function createModules(input: PluginInput): OpenCodeModule[] {
