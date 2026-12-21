@@ -724,6 +724,11 @@ describe("review round 1: gate bypasses", () => {
     expect(done({ stage: "plan", note: "p", inputs: { ...okPlan(), files: [`${MODULE}/src/test/java/a b/XTest.java`] } })).toContain("plain package path");
   });
 
+  test("files under a directory the project does not have are refused (paths from the git root)", () => {
+    const files = okPlan().files.map((f) => `repo/${f}`);
+    expect(done({ stage: "plan", note: "p", inputs: { ...okPlan(), files } })).toContain("repo is not a directory in the project root");
+  });
+
   test("an absolute write outside the project that ends in a planned path is refused", () => {
     approve();
     expect(gateTool(SID, "write", { filePath: `/etc/${TEST_FILE}` })).toContain("not in the approved plan");
@@ -1107,7 +1112,7 @@ describe("execute 중 계획 보정 (update_existing 추가)", () => {
   test("보정 계획에 첫 계획에 없던 테스트 파일을 넣으면 거절 (기준 본문이 없다)", () => {
     put(TEST_FILE, OLD);
     approve(okPlan());
-    const extra = { ...okPlan(), files: [...okPlan().files, "src/test/java/x/OtherTest.java"] };
+    const extra = { ...okPlan(), files: [...okPlan().files, `${MODULE}/src/test/java/x/OtherTest.java`] };
     const out = done({ stage: "plan", note: "amended", inputs: extra });
     expect(out).toContain("cannot add test files");
     expect(session().stage).toBe("execute");

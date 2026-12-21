@@ -38,6 +38,7 @@ let cwd: string;
 
 beforeEach(() => {
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), "pb-online-"));
+  for (const dir of ["b", "a-online"]) fs.mkdirSync(path.join(cwd, dir));
   startSession(SID, "AIAC0007", cwd);
   noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri: SPEC_URI }, SPEC_OK);
 });
@@ -188,6 +189,12 @@ describe("review fixes", () => {
 });
 
 describe("approved files only", () => {
+  test("files under a directory the project does not have are refused (paths from the git root)", () => {
+    const files = INPUTS.files.map((f) => (f.includes("/") ? `repo/${f}` : f));
+    expect(done({ stage: "plan", note: "p", inputs: { ...INPUTS, files } })).toContain("repo is not a directory in the project root");
+    expect(done({ stage: "plan", note: "p", inputs: INPUTS })).toContain("Plan recorded");
+  });
+
   test("the plan must list the files it will write", () => {
     expect(done({ stage: "plan", note: "p", inputs: { ...INPUTS, files: [] } })).toContain("files");
     expect(getSession(SID)!.plan).toBeUndefined();

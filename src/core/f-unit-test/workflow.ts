@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { UNIT_TEST_SKILL_NAME } from "../pb-online/names";
-import { MAX_WAIT_CALLS, awaitingReply, noteReply, takeAbort, type PlanGateState, SessionStore, planStage } from "../plan-gate";
+import { MAX_WAIT_CALLS, awaitingReply, missingTopDirs, noteReply, takeAbort, type PlanGateState, SessionStore, planStage } from "../plan-gate";
 import { newPlanDocState, planDocGuide, readPlanDocInputs, writePlanDoc, type PlanDocState, type PlanDocStatus } from "../plan-doc";
 import { isFullyCovered, readCoverage, readFailedDetails, readTestRun, type FailedTest, type TestRun, type FileCoverage } from "./coverage";
 import { checkTestSource, testMethodBodies, testMethodNames } from "./test-check";
@@ -414,6 +414,8 @@ function planProblems(p: PlanInputs, cwd: string, raw: Partial<PlanInputs> = {})
     }
   }
   if (!p.files.some((f) => f.endsWith(".java"))) problems.push("files: list at least one .java test file you will write");
+  const missingDirs = missingTopDirs(cwd, p.files.filter((f) => !escapes(f)));
+  if (missingDirs.length > 0) problems.push(`files: ${missingDirs.join(", ")} is not a directory in the project root ${cwd}; give every file relative to this project root, starting with its module directory`);
   for (const f of p.files) {
     const ok = !escapes(f) && `/${f}`.includes("/src/test/") && (f.endsWith(".java") || `/${f}`.includes("/src/test/resources/"));
     if (!ok) problems.push(`files: ${f} must be a .java file under src/test or a file under src/test/resources, inside the project`);

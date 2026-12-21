@@ -120,7 +120,12 @@ describe("plan gate", () => {
     expect(submit({ ...INPUTS, dbms: "mysql" })).toContain("dbms must be oracle or postgresql");
   });
 
+  test("files under a directory the project does not have are refused (paths from the git root)", () => {
+    expect(submit({ ...INPUTS, files: INPUTS.files.map((f) => `repo/${f}`) })).toContain("repo is not a directory in the project root");
+  });
+
   test("files outside the module are refused", () => {
+    fs.mkdirSync(path.join(cwd, "other-online"), { recursive: true });
     expect(submit({ ...INPUTS, files: [...INPUTS.files, "other-online/x.java"] })).toContain("outside the module m-online: other-online/x.java");
   });
 

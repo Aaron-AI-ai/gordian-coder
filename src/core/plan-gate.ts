@@ -1,5 +1,8 @@
 /** Plan wait gate shared by the plan-then-execute workflows. */
 
+import * as fs from "node:fs";
+import * as path from "node:path";
+
 /** Refused calls while the plan waits for the user before the turn is aborted. */
 export const MAX_WAIT_CALLS = 3;
 
@@ -117,3 +120,16 @@ export class SessionStore<S> extends Map<string, S> {
     return session;
   }
 }
+
+/**
+ * Top-level directories of project-relative paths that do not exist. A path written from the git root
+ * (or any other base) starts with a directory the project does not have, so the plan is refused before
+ * execute writes files under a folder that should not exist.
+ */
+export function missingTopDirs(cwd: string, files: string[]): string[] {
+  const tops = new Set(files.filter((f) => f.includes("/")).map((f) => f.slice(0, f.indexOf("/"))));
+  return [...tops].filter((dir) => !fs.statSync(path.join(cwd, dir), { throwIfNoEntry: false })?.isDirectory());
+}
+
+export const MISSING_TOP_DIRS_MESSAGE = (cwd: string, dirs: string[]): string =>
+  `Rejected: ${dirs.join(", ")} is not a directory in the project root ${cwd}. Give every file relative to this project root, starting with its module directory (for example <module>/src/main/java/...), and submit the plan again.`;
