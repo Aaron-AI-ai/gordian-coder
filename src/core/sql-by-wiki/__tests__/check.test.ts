@@ -14,6 +14,9 @@ describe("checkStatements", () => {
     ["upsert", "INSERT INTO a (k, v) VALUES (#{k}, #{v}) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v"],
     ["update with a subquery that has 1=1", "UPDATE a SET v = 1 WHERE k IN (SELECT k FROM b WHERE 1=1)"],
     ["merge", "MERGE INTO a t USING (SELECT #{k} k FROM dual) s ON (t.k = s.k) WHEN MATCHED THEN UPDATE SET t.v = 1 WHEN NOT MATCHED THEN INSERT (k) VALUES (s.k)"],
+    ["a LIKE parameter and another continue key", "SELECT k FROM a WHERE 1=1 AND h LIKE #{initH} AND (m, h) >= (#{m}, #{h})"],
+    ["a LIKE parameter also tested for a value", "SELECT k FROM a WHERE 1=1 AND (#{h} = '' OR #{h} <> '%' OR h LIKE #{h}) AND v > 0"],
+    ["a LIKE inside a compared subquery", "SELECT k FROM a WHERE 1=1 AND v > (SELECT MAX(v) FROM b WHERE h LIKE #{h})"],
     ["semicolon and dashes in text", "SELECT k FROM a WHERE 1=1 AND v = 'x;--y' /* ; */ -- ;\n"],
   ])("accepts %s", (_name, sql) => expect(check(sql)).toEqual([]));
 
@@ -30,6 +33,9 @@ describe("checkStatements", () => {
     ["unplanned table in a comma list", "SELECT x.k FROM a x, c y WHERE 1=1", "Table c"],
     ["string substitution", "SELECT k FROM a WHERE 1=1 ORDER BY ${c}", "${}"],
     ["mapper tags", '<select id="x">SELECT k FROM a WHERE 1=1</select>', "XML"],
+    ["a LIKE parameter reused in a continue key", "SELECT k FROM a WHERE 1=1 AND h LIKE /*!type char(20)*/ #{h} AND (m, h, k) >= (#{m}, /*!종합*/ #{h}, #{k})", "#{h}"],
+    ["the same with the wildcard added and OR branches", "SELECT k FROM a WHERE 1=1 AND h LIKE RTRIM(#{h}) || '%' AND ((h = RTRIM(#{h}) AND k > #{k}) OR h > RTRIM(#{h}))", "#{h}"],
+    ["the same with the key on the left", "SELECT k FROM a WHERE 1=1 AND h LIKE #{h} AND (#{m}, #{h}) < (m, h)", "#{h}"],
     ["nothing", " -- only a comment", "no SQL"],
   ])("refuses %s", (_name, sql, message) => expect(check(sql).join("\n")).toContain(message));
 

@@ -42,6 +42,37 @@ function outermost(text: string): string {
   return rest;
 }
 
+const OPERAND_END = /\b(?:AND|OR|WHEN|THEN|ELSE|END|FROM|WHERE|GROUP|ORDER|HAVING|UNION|LIMIT|FETCH|OFFSET)\b|,/i;
+
+/** The parameters of the operand that starts at `at`; none when it is a subquery, whose own conditions are read on their own. */
+function operandParams(text: string, at: number): string[] {
+  let depth = 0;
+  let end = at;
+  for (; end < text.length; end++) {
+    if (text[end] === "(") depth++;
+    else if (text[end] === ")" && --depth < 0) break;
+  }
+  const operand = text.slice(at, end);
+  // Commas and keywords inside parentheses belong to the operand: blank them, keeping the positions.
+  let flat = operand;
+  for (let last = ""; flat !== last; ) {
+    last = flat;
+    flat = flat.replace(/\([^()]*\)/g, (m) => "_".repeat(m.length));
+  }
+  const own = operand.slice(0, OPERAND_END.exec(flat)?.index ?? operand.length);
+  return /\bSELECT\b/i.test(own) ? [] : paramsOf(own);
+}
+
+const paramsOf = (text: string): string[] => [...text.matchAll(/#\{\s*(\w+)/g)].map((m) => m[1]!);
+
+/** Parameters used both as a LIKE pattern and in a `<`/`>` comparison (a continue key): one value cannot be both. */
+function patternAndKey(text: string): string[] {
+  const after = (re: RegExp): string[] => [...text.matchAll(re)].flatMap((m) => operandParams(text, m.index + m[0].length));
+  const keyOnLeft = [...text.matchAll(/(\([^()]*\)|#\{[^}]*\})\s*(?:<(?!>)|>)/g)].flatMap((m) => paramsOf(m[1]!));
+  const keys = new Set([...after(/(?<![-=<>])(?:<(?!>)|>)=?/g), ...keyOnLeft]);
+  return [...new Set(after(/\bI?LIKE\b/gi))].filter((p) => keys.has(p));
+}
+
 const ONE_EQ_ONE = /\b1\s*=\s*1\b/;
 
 export function checkStatements(sql: string, tables: string[], types: readonly QueryType[]): string[] {
@@ -78,6 +109,7 @@ export function checkStatements(sql: string, tables: string[], types: readonly Q
       const on = /\bON\b\s*(\((?:[^()]|\([^()]*\))*\)|[\s\S]*?)(?=\bWHEN\b)/i.exec(text)?.[1] ?? "";
       if (!/[=<>]/.test(on) || ONE_EQ_ONE.test(on)) problems.push(`MERGE needs an ON condition that joins the source to the target: ${head}`);
     }
+    for (const p of patternAndKey(text)) problems.push(`#{${p}} is both a LIKE pattern and a compared (continue) key. MyBatis binds one value to both, so one of them is wrong: give the LIKE its own parameter, e.g. #{init${p[0]!.toUpperCase()}${p.slice(1)}}: ${head}`);
     for (const name of tablesOf(statement)) if (!planned.has(name)) problems.push(`Table ${name} is not in the plan (${[...planned].join(", ")}): ${head}`);
   }
   return [...new Set(problems)];

@@ -32,6 +32,7 @@ Before you submit the plan, read `docs/open-points.md` and go through the points
 2. UPDATE and DELETE never use `1=1`, and their WHERE names the full primary key unless the user asked for many rows.
 3. `#{}` parameters only, never `${}`. No `SELECT *`, no DDL, no MyBatis tags.
 4. Only planned tables and fetched columns.
+5. One parameter, one meaning. A column that is searched with LIKE and is also part of the continue key takes two parameters (`#{initHirnkAcntNo}` for the LIKE, `#{hirnkAcntNo}` for the key). The plan lists both.
 
 ## Style to copy
 

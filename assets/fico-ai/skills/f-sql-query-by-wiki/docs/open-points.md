@@ -13,7 +13,7 @@ List at most 7, the ones that change the result most first. Never decide one sil
 
 | Point | What differs |
 |---|---|
-| Continue key (연속키) | Is it the last row already read (`>`) or the first row to read next (`>=`)? The wrong one loses or repeats a row. What is sent on the first call: blank, `'0'`, NULL? |
+| Continue key (연속키) | Is it the last row already read (`>`) or the first row to read next (`>=`)? The wrong one loses or repeats a row. What is sent on the first call: blank, `'0'`, NULL? A key column that also has a search condition needs its own parameter for each. |
 | Page size | How many rows, or no limit? One more row to know that there is a next page? |
 | LIKE | Does the caller send the `%`, or does the SQL add it? Front match, or anywhere? |
 | Empty parameter | Blank or NULL: no condition (all rows), or no row? |
