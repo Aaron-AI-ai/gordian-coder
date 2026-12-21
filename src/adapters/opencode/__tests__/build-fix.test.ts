@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Hooks, PluginInput } from "@opencode-ai/plugin";
@@ -49,7 +49,12 @@ describe("build-fix module", () => {
       { mode: 0o755 }
     );
     const t = createBuildFixModule(input(d)).tools[BUILD_FIX_TOOL]!;
-    const out = await t.execute({}, { sessionID: "s" } as never);
+    const asks: Array<{ permission: string; patterns: string[] }> = [];
+    const ctx = { sessionID: "s", ask: async (a: { permission: string; patterns: string[] }) => void asks.push(a) };
+    const out = await t.execute({}, ctx as never);
+    expect(asks).toHaveLength(1);
+    expect(asks[0].permission).toBe("bash");
+    expect(asks[0].patterns[0]).toContain("compileJava");
     expect(String(out)).toContain("1 error(s) in 1 file(s)");
     expect(String(out)).toContain("src/A.java");
     expect(String(out)).toContain("class Foo");
@@ -57,7 +62,20 @@ describe("build-fix module", () => {
 
   test("a command that is not a build tool is refused without running", async () => {
     const t = createBuildFixModule(input(process.cwd())).tools[BUILD_FIX_TOOL]!;
-    const out = await t.execute({ command: "rm -rf /tmp/x" }, { sessionID: "s" } as never);
+    const out = await t.execute({ command: "rm -rf /tmp/x" }, { sessionID: "s", ask: async () => {} } as never);
     expect(String(out)).toMatch(/Not run/);
+  });
+
+  test("the user's bash policy applies: a refused ask means the build does not run", async () => {
+    const d = mkdtempSync(join(tmpdir(), "f-bfix-ad-"));
+    dirs.push(d);
+    writeFileSync(join(d, "build.gradle"), "");
+    const marker = join(d, "ran");
+    writeFileSync(join(d, "gradlew"), `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
+    const t = createBuildFixModule(input(d)).tools[BUILD_FIX_TOOL]!;
+    const ctx = { sessionID: "s", ask: async () => { throw new Error("The user rejected permission"); } };
+    const out = await t.execute({}, ctx as never);
+    expect(String(out)).toMatch(/Not run/);
+    expect(existsSync(marker)).toBe(false);
   });
 });

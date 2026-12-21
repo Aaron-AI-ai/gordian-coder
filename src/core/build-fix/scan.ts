@@ -60,7 +60,7 @@ export function resetBuildFix(): void {
 export async function scanBuild(
   sessionKey: string,
   cwd: string,
-  opts: { command?: string } = {},
+  opts: { command?: string; authorize?: (argv: string[]) => Promise<void> } = {},
   run: BuildRunner = runBuild
 ): Promise<string> {
   let argv: string[];
@@ -75,6 +75,12 @@ export async function scanBuild(
     }
   } catch (e) {
     return `Not run: ${(e as Error).message}`;
+  }
+  try {
+    // The caller's permission policy sees the exact command before it runs.
+    await opts.authorize?.(argv);
+  } catch (e) {
+    return `Not run: permission to run \`${argv.join(" ")}\` was denied (${(e as Error).message}).`;
   }
   const shown = argv.map((a) => (a.startsWith(cwd) ? a.slice(cwd.length + 1) || a : a)).join(" ");
 

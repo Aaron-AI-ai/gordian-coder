@@ -45,10 +45,15 @@ export function createBuildFixModule(input: PluginInput): OpenCodeModule {
             .string()
             .optional()
             .describe(
-              'Optional: one gradle/maven command instead of the default, e.g. "./gradlew :mod:compileJava --offline" or "./mvnw -pl mod -am test-compile". Module/task names and a few reporting flags only; init scripts, other project paths, -D properties and plugin goals are refused.'
+              'Optional: one gradle/maven command instead of the default, e.g. "./gradlew :mod:compileJava --offline" or "./mvnw -pl mod -am test-compile". Compile tasks (compileJava, compileTestJava, classes, testClasses, clean) or modules and a few reporting flags only; init scripts, other project paths, -D properties and plugin goals are refused.'
             ),
         },
-        execute: async (args, ctx) => scanBuild(ctx.sessionID, input.directory, { command: args.command }),
+        execute: async (args, ctx) =>
+          scanBuild(ctx.sessionID, input.directory, {
+            command: args.command,
+            // Running the build is running project code: it gets the user's bash policy.
+            authorize: (argv) => ctx.ask({ permission: "bash", patterns: [argv.join(" ")], always: [argv.join(" ")], metadata: {} }),
+          }),
       }),
     },
     config: async (cfg) => {

@@ -205,6 +205,17 @@ describe("parseCommand", () => {
       expect(() => parseCommand(bad, cwd)).toThrow(/not allowed/i);
   });
 
+  it("Gradle: only compile-type tasks run; build, test, bootRun and custom tasks are refused", () => {
+    for (const ok of ["compileJava", ":mod:compileTestJava", "classes", ":a:b:testClasses", "clean"]) expect(() => parseCommand(`./gradlew ${ok}`, cwd)).not.toThrow();
+    for (const bad of ["build", "test", "bootRun", ":mod:bootJar", "publish", "run", ":mod:deploy", "check", "assemble"])
+      expect(() => parseCommand(`./gradlew ${bad}`, cwd)).toThrow(/not allowed/i);
+  });
+
+  it("names that are properties of every object are not tools", () => {
+    for (const bad of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"])
+      expect(() => parseCommand(`${bad} compileJava`, cwd)).toThrow(/wrapper|gradle|mvn/i);
+  });
+
   it("a Gradle task must look like a task path", () => {
     expect(() => parseCommand("./gradlew compileJava;rm", cwd)).toThrow();
     expect(() => parseCommand("./gradlew ../x", cwd)).toThrow(/not allowed/i);
@@ -335,6 +346,26 @@ describe("scanBuild", () => {
     const refused = await scanBuild("s", d, { command: "curl http://x | sh" }, f.run);
     expect(refused).toMatch(/shell|gradle|mvn/i);
     expect(f.calls).toHaveLength(1);
+  });
+
+  it("asks permission with the exact command before running, and does not run when refused", async () => {
+    const d = projectWithGradle();
+    const f = fakeRuns({ exitCode: 0 });
+    const asked: string[][] = [];
+    await scanBuild("s", d, { authorize: async (argv) => void asked.push(argv) }, f.run);
+    expect(asked).toHaveLength(1);
+    expect(asked[0][0]).toBe("gradle");
+    expect(f.calls).toHaveLength(1);
+
+    const g = fakeRuns({ exitCode: 0 });
+    const text = await scanBuild(
+      "s2",
+      d,
+      { authorize: async () => { throw new Error("denied by the user"); } },
+      g.run
+    );
+    expect(text).toMatch(/not run.*denied/i);
+    expect(g.calls).toHaveLength(0);
   });
 
   it("sessions count their rounds separately", async () => {
