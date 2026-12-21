@@ -16,6 +16,7 @@ import { createPbBatchModule } from "./pb-batch";
 import { createFUnitTestModule } from "./f-unit-test";
 import { createFUnittestAnalysisModule } from "./f-unittest-analysis";
 import { createSqlGenModule } from "./sql-gen";
+import { createSqlByWikiModule } from "./sql-by-wiki";
 import { createMapperGenModule } from "./mapper-gen";
 import { createUtilsGuideModule } from "./utils-guide";
 import { createGitWorkflowModule } from "./git-workflow";
@@ -67,6 +68,7 @@ const factories: Array<(input: PluginInput) => OpenCodeModule> = [
   createGitWorkflowModule,
   createSqlWikiModule,
   createSqlWikiEnrichModule,
+  createSqlByWikiModule,
 ];
 
 export function createModules(input: PluginInput): OpenCodeModule[] {

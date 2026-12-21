@@ -19,7 +19,7 @@ import {
   skillDrift,
   withMcp,
 } from "../fico-setup";
-import { DAEMON_SKILL_NAME, MCP_SERVER, SKILL_NAME, UNIT_TEST_SKILL_NAME, UNIT_TEST_ANALYSIS_SKILL_NAME, SQL_SKILL_NAME, MAPPER_SKILL_NAME, BATCH_SKILL_NAME, UTILS_GUIDE_SKILL_NAME, GIT_SKILL_NAME, SQL_WIKI_SKILL_NAME } from "../../../core/pb-online/names";
+import { DAEMON_SKILL_NAME, MCP_SERVER, SKILL_NAME, UNIT_TEST_SKILL_NAME, UNIT_TEST_ANALYSIS_SKILL_NAME, SQL_SKILL_NAME, MAPPER_SKILL_NAME, BATCH_SKILL_NAME, UTILS_GUIDE_SKILL_NAME, GIT_SKILL_NAME, SQL_BY_WIKI_SKILL_NAME, SQL_WIKI_SKILL_NAME } from "../../../core/pb-online/names";
 
 let root: string;
 let assets: string;
@@ -46,6 +46,7 @@ beforeEach(() => {
   write(path.join(assets, "fico-ai/skills", UTILS_GUIDE_SKILL_NAME, "SKILL.md"), "utils skill");
   write(path.join(assets, "fico-ai/skills", GIT_SKILL_NAME, "SKILL.md"), "git skill");
   write(path.join(assets, "fico-ai/skills", SQL_WIKI_SKILL_NAME, "SKILL.md"), "sql kb skill");
+  write(path.join(assets, "fico-ai/skills", SQL_BY_WIKI_SKILL_NAME, "SKILL.md"), "sql by wiki skill");
   write(path.join(assets, "fico-ai/skills/other-vendored/SKILL.md"), "other");
   write(path.join(assets, "fico-ai/rules/fico-overview.md"), "rule");
   write(path.join(assets, "fico-mcp/fico_mcp-0.1.0-py3-none-any.whl"), "whl");
@@ -256,7 +257,7 @@ describe("check", () => {
   const healthy = (cmd: string[]) =>
     cmd[0] === "mcp"
       ? { ok: true, stdout: `\u001b[0m✓ ${MCP_SERVER} \u001b[90mconnected` }
-      : { ok: true, stdout: `[{"name": "${SKILL_NAME}"}, {"name": "${DAEMON_SKILL_NAME}"}, {"name": "${UNIT_TEST_SKILL_NAME}"}, {"name": "${UNIT_TEST_ANALYSIS_SKILL_NAME}"}, {"name": "${SQL_SKILL_NAME}"}, {"name": "${MAPPER_SKILL_NAME}"}, {"name": "${BATCH_SKILL_NAME}"}, {"name": "${UTILS_GUIDE_SKILL_NAME}"}, {"name": "${GIT_SKILL_NAME}"}, {"name": "${SQL_WIKI_SKILL_NAME}"}]` };
+      : { ok: true, stdout: `[{"name": "${SKILL_NAME}"}, {"name": "${DAEMON_SKILL_NAME}"}, {"name": "${UNIT_TEST_SKILL_NAME}"}, {"name": "${UNIT_TEST_ANALYSIS_SKILL_NAME}"}, {"name": "${SQL_SKILL_NAME}"}, {"name": "${MAPPER_SKILL_NAME}"}, {"name": "${BATCH_SKILL_NAME}"}, {"name": "${UTILS_GUIDE_SKILL_NAME}"}, {"name": "${GIT_SKILL_NAME}"}, {"name": "${SQL_WIKI_SKILL_NAME}"}, {"name": "${SQL_BY_WIKI_SKILL_NAME}"}]` };
 
   const entryPath = () => path.join(root, "adapters/opencode/index.js");
   const options = () => ({ assets, skillsDir: skills, config: { plugin: [`file://${entryPath()}`], mcp: { [MCP_SERVER]: {} } } });

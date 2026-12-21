@@ -97,10 +97,13 @@ const OpenCodeAdapter: Plugin = async (input) => {
 
     // Hook: after tool execution
     "tool.execute.after": async (hookInput, hookOutput) => {
+      // An MCP tool's result arrives as MCP sends it, `content` parts and no `output`.
+      const parts = (hookOutput as { content?: Array<{ text?: string }> }).content;
+      const output = hookOutput.output ?? (Array.isArray(parts) ? parts.map((p) => p.text ?? "").join("\n") : "");
       for (const h of moduleToolResults) {
         // The runtime passes `args` here; the pinned SDK type does not declare it yet.
         const args = (hookInput as { args?: Record<string, unknown> }).args ?? {};
-        h(hookInput.tool, hookInput.sessionID ?? "", (hookOutput.metadata ?? {}) as Record<string, unknown>, hookOutput.output, args);
+        h(hookInput.tool, hookInput.sessionID ?? "", (hookOutput.metadata ?? {}) as Record<string, unknown>, output, args);
       }
       // Native read-only explorers (glob/grep/read/lsp/…) bypass the f-review tool
       // wrappers — when a review is active, count them against the same

@@ -28,6 +28,7 @@
  * them.
  */
 
+import { type FieldTerms, bm25Scores, fieldTerms } from "./bm25";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, posix, relative, sep } from "node:path";
 import { loadConfig } from "../review/config";
@@ -209,7 +210,7 @@ interface KbEntry extends EntryFields {
   /** The page as written — returned in full, and tokenized for bm25. */
   text: string;
   /** bm25 view per field, built on the first bm25 search. */
-  terms?: Record<Bm25Field, { tf: Map<string, number>; length: number }>;
+  terms?: Record<Bm25Field, FieldTerms>;
 }
 
 /** Parsed pages by absolute path, reused while the file's mtime holds. A search
@@ -319,9 +320,6 @@ function rankKbDocs(entries: KbEntry[], query: string, exact = false): RankedDoc
 
 // ── bm25 ──
 
-const BM25_K1 = 1.2;
-const BM25_B = 0.75;
-
 /** Per-field weights, the keyword ranker's order of trust. Each field saturates
  * on its own before weighting: folded into one frequency, a page's name match
  * drowned under its own body mentions, and long pages that used several common
@@ -337,74 +335,20 @@ const BM25_WEIGHTS = {
 type Bm25Field = keyof typeof BM25_WEIGHTS;
 const BM25_FIELDS = Object.keys(BM25_WEIGHTS) as Bm25Field[];
 
-/**
- * Lowercased tokens of `text`: each identifier whole AND, when camelCase, its
- * parts, acronym prefixes included (PBTransactionAspect → pb, transaction,
- * aspect) — "SimpleDateFormat" meets both the identifier and prose about dates,
- * while "format" no longer matches inside "FormatterUtils". Hangul words also
- * yield bigrams so 트랜잭션 meets 트랜잭션을.
- */
-function tokens(text: string): string[] {
-  const out: string[] = [];
-  for (const raw of text.split(/[^\p{L}\p{N}]+/u)) {
-    const whole = raw.toLowerCase();
-    if (whole.length >= 2) out.push(whole);
-    const parts = raw
-      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-      .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2") // acronym prefix: PBTransaction → PB Transaction
-      .toLowerCase()
-      .split(" ");
-    if (parts.length > 1) for (const p of parts) if (p.length >= 2) out.push(p);
-    if (whole.length > 2 && /\p{Script=Hangul}/u.test(whole)) {
-      for (let i = 0; i + 2 <= whole.length; i++) out.push(whole.slice(i, i + 2));
-    }
-  }
-  return out;
-}
-
 function bm25Terms(entry: KbEntry): NonNullable<KbEntry["terms"]> {
   if (entry.terms) return entry.terms;
   // body without the frontmatter, so a name is counted in its own field only
   const body = entry.text.replace(/^---\r?\n[\s\S]*?\r?\n---/, "");
-  const terms = {} as NonNullable<KbEntry["terms"]>;
-  for (const field of BM25_FIELDS) {
-    const list = tokens(field === "body" ? body : entry[field]);
-    const tf = new Map<string, number>();
-    for (const t of list) tf.set(t, (tf.get(t) ?? 0) + 1);
-    terms[field] = { tf, length: list.length };
-  }
+  const terms = Object.fromEntries(BM25_FIELDS.map((f) => [f, fieldTerms(f === "body" ? body : entry[f])])) as NonNullable<KbEntry["terms"]>;
   return (entry.terms = terms);
 }
 
 /** `entries` ranked by per-field Okapi BM25 over whole tokens, best first. */
 function rankBm25(entries: KbEntry[], query: string): KbEntry[] {
-  const words = [...new Set(tokens(query))];
-  if (words.length === 0 || entries.length === 0) return [];
-  const docs = entries.map((entry) => ({ entry, terms: bm25Terms(entry) }));
-  const avgLength = Object.fromEntries(
-    BM25_FIELDS.map((f) => [f, docs.reduce((sum, d) => sum + d.terms[f].length, 0) / docs.length || 1])
-  ) as Record<Bm25Field, number>;
-  // a page "has" a word when any field does
-  const idf = new Map(
-    words.map((w) => {
-      const n = docs.filter((d) => BM25_FIELDS.some((f) => d.terms[f].tf.has(w))).length;
-      return [w, Math.log(1 + (docs.length - n + 0.5) / (n + 0.5))] as const;
-    })
-  );
-  const scored: { entry: KbEntry; score: number }[] = [];
-  for (const { entry, terms } of docs) {
-    let score = 0;
-    for (const field of BM25_FIELDS) {
-      const { tf, length } = terms[field];
-      const norm = BM25_K1 * (1 - BM25_B + (BM25_B * length) / avgLength[field]);
-      for (const w of words) {
-        const f = tf.get(w);
-        if (f) score += BM25_WEIGHTS[field] * idf.get(w)! * ((f * (BM25_K1 + 1)) / (f + norm));
-      }
-    }
-    if (score > 0) scored.push({ entry, score });
-  }
-  return scored
+  const scores = bm25Scores(entries.map(bm25Terms), BM25_WEIGHTS, query);
+  return entries
+    .map((entry, i) => ({ entry, score: scores[i]! }))
+    .filter((s) => s.score > 0)
     .sort((a, b) => b.score - a.score || a.entry.path.localeCompare(b.entry.path))
     .map((s) => s.entry);
 }

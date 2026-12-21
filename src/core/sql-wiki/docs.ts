@@ -77,6 +77,9 @@ const value = (frontmatter: string, name: string): string | undefined => {
   }
 };
 
+const listOf = (frontmatter: string, name: string): string[] =>
+  (new RegExp(`^${name}:\\n((?:  - .*\\n?)*)`, "m").exec(frontmatter)?.[1] ?? "").split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l.trim().slice(2)) as string);
+
 const MEMO = "## 메모";
 const DESC = /<!-- gdc:desc (\{.*\}) -->/;
 
@@ -395,6 +398,30 @@ export function docBody(outDir: string, key: string): { meta: Record<string, str
   return { meta: Object.fromEntries(["xml_title", "query_type", "dbms", "parameter_type", "result_type"].map((n) => [n, value(meta, n) ?? ""])), body };
 }
 
+export interface WikiDoc {
+  key: string;
+  /** Any frontmatter scalar, "" when absent. */
+  meta: (name: string) => string;
+  tables: string[];
+  /** `## SQL`, with the bodies of its includes. */
+  sql: string;
+  detail?: Enrichment;
+}
+
+/** Every SQL doc of the wiki, read once each. A wiki that does not exist has none. */
+export function wikiDocs(outDir: string): WikiDoc[] {
+  return markdownFiles(outDir)
+    .sort()
+    .flatMap((file) => {
+      const { raw = "", stored } = readDoc(file);
+      const meta = front(raw);
+      if (value(meta, "type") !== "SQL") return [];
+      const section = /^## SQL[ \t]*\n([\s\S]*?)(?=^## 테이블|^## 사용처|(?![\s\S]))/m.exec(raw)?.[1] ?? "";
+      const sql = [...section.matchAll(/^(`{3,})(?:sql|xml)\n([\s\S]*?)\n\1$/gm)].map((m) => m[2]!).join("\n\n");
+      return [{ key: posix(path.relative(outDir, file)).slice(0, -3), meta: (name: string) => value(meta, name) ?? "", tables: listOf(meta, "tables"), sql, detail: stored }];
+    });
+}
+
 export function describeDoc(outDir: string, key: string, description: string): void {
   const file = docFile(outDir, key);
   let doc = readIf(file)!.replace(/\r\n/g, "\n");
@@ -434,9 +461,7 @@ const writeIfChanged = (file: string, content: string): void => {
 export function writeIndexes(outDir: string): void {
   const docs = sqlDocs(outDir).map((key) => {
     const meta = front(fs.readFileSync(docFile(outDir, key), "utf-8"));
-    const names: string[] = [];
-    for (const line of /^tables:\n((?:  - .*\n?)*)/m.exec(meta)?.[1]?.split("\n") ?? []) if (line.trim()) names.push(JSON.parse(line.trim().slice(2)) as string);
-    return { key, project: value(meta, "project") ?? "", description: value(meta, "description") ?? "", deprecated: value(meta, "status") === "deprecated", tables: names };
+    return { key, project: value(meta, "project") ?? "", description: value(meta, "description") ?? "", deprecated: value(meta, "status") === "deprecated", tables: listOf(meta, "tables") };
   });
   const ours = (file: string, marker: string): boolean => !fs.existsSync(file) || readIf(file)!.includes(marker);
   const entry = (from: string, d: (typeof docs)[number]): string => `* [${path.posix.basename(d.key)}](${href(from, docFile(outDir, d.key))})${d.description && d.description !== '""' ? ` - ${d.description}` : ""}${d.deprecated ? " (deprecated)" : ""}`;
