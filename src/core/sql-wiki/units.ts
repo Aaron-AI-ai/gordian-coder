@@ -13,7 +13,7 @@ export type Mode = "describe" | "enrich";
 export const WORKER_AGENT = "f-sql-wiki-worker";
 export const UNIT_TOOL = "f_sql_wiki_unit";
 export const PARALLEL = 4;
-export const LIMITS: Record<Mode, { size: number; chars: number }> = {
+const LIMITS: Record<Mode, { size: number; chars: number }> = {
   describe: { size: 20, chars: 15_000 },
   enrich: { size: 10, chars: 20_000 },
 };
@@ -78,7 +78,7 @@ export function unitsOf(run: Run, keys: string[]): string[][] {
   return units;
 }
 
-export function renderItems(run: Run, keys: string[]): string {
+function renderItems(run: Run, keys: string[]): string {
   return keys
     .map((key) => {
       const { meta, body } = readable(run, key);

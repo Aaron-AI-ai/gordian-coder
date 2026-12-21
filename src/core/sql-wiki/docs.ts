@@ -378,15 +378,17 @@ export function docState(outDir: string, key: string): { described: boolean; enr
   return { described: value(meta, "described_hash") === hash, enriched: value(meta, "enriched_hash") === hash, deprecated: value(meta, "status") === "deprecated" };
 }
 
+const rawOf = (outDir: string, key: string): string => readDoc(docFile(outDir, key)).raw ?? "";
+
 /** Frontmatter values of an SQL doc. */
 export function docFacts(outDir: string, key: string, names: string[]): Record<string, string> {
-  const meta = front(readDoc(docFile(outDir, key)).raw ?? "");
+  const meta = front(rawOf(outDir, key));
   return Object.fromEntries(names.map((n) => [n, value(meta, n) ?? ""]));
 }
 
 /** The document as a model should read it: without the memo and the stored JSON. */
 export function docBody(outDir: string, key: string): { meta: Record<string, string>; body: string } {
-  const raw = readDoc(docFile(outDir, key)).raw ?? "";
+  const raw = rawOf(outDir, key);
   const meta = front(raw);
   const body = raw.slice(raw.indexOf("\n---", 3) + 4).replace(DESC, "").split(/^##[ \t]*메모[ \t]*$/m)[0]!.trim();
   return { meta: Object.fromEntries(["query_type", "dbms", "parameter_type", "result_type"].map((n) => [n, value(meta, n) ?? ""])), body };

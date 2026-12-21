@@ -16,7 +16,6 @@ import { docState, existingCategories, sqlDocs, writeIndexes } from "./docs";
 import { type DocInput, type Run, pendingOf, refusedTask, endRun, saveDocs, startRun, statusAgain, workText } from "./units";
 import { DEFAULT_OUT_DIR, configuredDir } from "./workflow";
 
-export { MAX_WAIT_CALLS };
 
 export const COMMAND_NAME = "f-sql-wiki-enrich";
 export const STAGE_TOOL = "f_sql_wiki_enrich_stage";
@@ -24,7 +23,7 @@ export const REPORT_DIR = ".fico/report/f-sql-wiki-enrich";
 const MAX_SESSIONS = 50;
 const TAG = `[${COMMAND_NAME}]`;
 
-export type EnrichStageId = "plan" | "describe" | "report";
+type EnrichStageId = "plan" | "describe" | "report";
 
 export const STAGES: Record<EnrichStageId, Stage> = {
   plan: {
@@ -62,7 +61,7 @@ export const STAGES: Record<EnrichStageId, Stage> = {
   },
 };
 
-export interface EnrichSession {
+interface EnrichSession {
   stage: EnrichStageId;
   cwd: string;
   inputs?: { path: string; wiki: string };

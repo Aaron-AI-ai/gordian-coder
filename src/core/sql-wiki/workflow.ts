@@ -18,8 +18,6 @@ import { type Entry, markRemoved, planEntries, writeEntries, writeIndexes } from
 import { type Scan, projectIds, scanTarget } from "./scan";
 import { type DocInput, type Run, UNIT_TOOL, endRun, pendingOf, refusedTask, saveDocs, startRun, statusAgain, workText } from "./units";
 
-export { SQL_WIKI_SKILL_NAME as SKILL_NAME, MAX_WAIT_CALLS, UNIT_TOOL };
-
 export const COMMAND_NAME = "f-sql-wiki";
 export const STAGE_TOOL = "f_sql_wiki_stage";
 export const REPORT_DIR = ".fico/report/f-sql-wiki";
@@ -28,7 +26,7 @@ export const DEFAULT_OUT_DIR = ".fico/kb/sqls";
 const MAX_SESSIONS = 50;
 const TAG = `[${COMMAND_NAME}]`;
 
-export type SqlWikiStageId = "plan" | "describe" | "report";
+type SqlWikiStageId = "plan" | "describe" | "report";
 
 export const STAGES: Record<SqlWikiStageId, Stage> = {
   plan: {
@@ -66,16 +64,14 @@ export const STAGES: Record<SqlWikiStageId, Stage> = {
   },
 };
 
-export interface SqlWikiPlanInputs {
+interface SqlWikiPlanInputs {
   target: string;
   out_dir: string;
   /** The user confirmed that the folder of the same name in the wiki is this project. */
   same_project?: boolean;
 }
 
-export type SqlWikiDocInput = DocInput;
-
-export interface SqlWikiSession {
+interface SqlWikiSession {
   stage: SqlWikiStageId;
   cwd: string;
   inputs?: SqlWikiPlanInputs;
@@ -97,7 +93,7 @@ export interface SqlWikiStageInput {
   note?: string;
   inputs?: Partial<SqlWikiPlanInputs>;
   user_approved?: boolean;
-  docs?: SqlWikiDocInput[];
+  docs?: DocInput[];
   /** describe: do the units in this session, one by one (no task tool). */
   self?: boolean;
 }
