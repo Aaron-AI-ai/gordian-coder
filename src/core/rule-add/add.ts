@@ -9,14 +9,17 @@
  * write-time guard enforces, so one rule works in both places.
  */
 
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { ruleFiles, rulesDirsOf } from "../review/evidence/rubric";
 import { loadGuardRules } from "../rule-guard";
 
 export const MAX_TRIES = 3;
 const MAX_TEXT = 1_500; // the write-time guard shows no more than this of a rule
 const MAX_REGEX = 300;
+const MAX_EXAMPLES = 20;
+const MAX_EXAMPLE_CHARS = 2_000;
+const SLOW_MS = 100;
 const NAME = /^[a-z0-9][a-z0-9-]{0,59}$/;
 
 export interface RuleDraft {
@@ -35,6 +38,44 @@ const MAX_TRACKED = 256;
 
 export function resetRuleAdd(): void {
   tries.clear();
+}
+
+/** Is `dir` (relative to the project, or absolute) inside the project once
+ * symlinks are followed? The nearest existing ancestor decides for a folder
+ * that does not exist yet. */
+function insideProject(cwd: string, dir: string): boolean {
+  const root = realpathSync(cwd);
+  let p = resolve(cwd, dir);
+  while (!existsSync(p) && dirname(p) !== p) p = dirname(p);
+  const real = realpathSync(p);
+  return real === root || real.startsWith(root + sep);
+}
+
+/** A regex shape that can backtrack catastrophically: a quantified group whose
+ * body repeats without bound or alternates overlapping branches. The regex
+ * runs on every later write, so it is refused here rather than found slow there.
+ * A heuristic, not a proof; it errs toward refusing. */
+function backtrackRisk(src: string): string | undefined {
+  const open: number[] = [];
+  const unbounded = (s: string): boolean => /(^|[^\\])(\*|\+|\{\d+,\d*\})/.test(s.replace(/\\./g, "").replace(/\[(?:\\.|[^\]])*\]/g, "X"));
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") i++;
+    else if (c === "[") {
+      for (i++; i < src.length && src[i] !== "]"; i++) if (src[i] === "\\") i++;
+    } else if (c === "(") open.push(i);
+    else if (c === ")" && open.length) {
+      const start = open.pop()!;
+      if (!/^(\*|\+|\{)/.test(src.slice(i + 1, i + 2))) continue;
+      const body = src.slice(start + 1, i).replace(/^\?[:=!]|^\?<[=!]/, "");
+      if (unbounded(body)) return "a repeated group that itself repeats (nested quantifiers)";
+      const branches = body.split("|");
+      if (branches.length > 1 && branches.some((b, x) => b === "" || branches.some((o, y) => x !== y && b.startsWith(o)))) {
+        return "a repeated group with overlapping alternatives";
+      }
+    }
+  }
+  return undefined;
 }
 
 /** What is wrong with the draft, one sentence each; [] when it holds. */
@@ -64,7 +105,9 @@ function problemsOf(cwd: string, d: RuleDraft): string[] {
     else {
       try {
         const re = new RegExp(c, "m");
-        if (re.test("")) out.push(`regex ${JSON.stringify(c)} matches the empty string, so it would match every write`);
+        const risk = backtrackRisk(c);
+        if (risk) out.push(`regex ${JSON.stringify(c)} can backtrack catastrophically (${risk}); it runs on every write, so rewrite it without nested repetition`);
+        else if (re.test("")) out.push(`regex ${JSON.stringify(c)} matches the empty string, so it would match every write`);
         else regexes.push(re);
       } catch (e) {
         out.push(`regex ${JSON.stringify(c)} is not a valid regex: ${(e as Error).message}`);
@@ -75,12 +118,19 @@ function problemsOf(cwd: string, d: RuleDraft): string[] {
   if (!d.bad.length) out.push("bad_examples: give at least one snippet that breaks the rule, to check the regex against");
   if (!d.good.length) out.push("good_examples: give at least one snippet that follows the rule, to check the regex is not too broad");
 
-  if (regexes.length === d.conditions.length) {
+  for (const [label, list] of [["bad_examples", d.bad], ["good_examples", d.good]] as const) {
+    if (list.length > MAX_EXAMPLES) out.push(`${label}: at most ${MAX_EXAMPLES} snippets`);
+    if (list.some((x) => x.length > MAX_EXAMPLE_CHARS)) out.push(`${label}: each snippet at most ${MAX_EXAMPLE_CHARS} characters`);
+  }
+
+  if (regexes.length === d.conditions.length && !out.some((p) => /snippet/.test(p))) {
+    const started = performance.now();
     for (const b of d.bad) if (!regexes.some((r) => r.test(b))) out.push(`bad example not matched by any regex: ${JSON.stringify(b)}`);
     for (const g of d.good) {
       const hit = regexes.find((r) => r.test(g));
       if (hit) out.push(`good example matched by ${JSON.stringify(hit.source)}, the regex is too broad: ${JSON.stringify(g)}`);
     }
+    if (performance.now() - started > SLOW_MS) out.push(`the regexes took over ${SLOW_MS} ms on the examples; they are too slow to run on every write`);
   }
   return out;
 }
@@ -93,7 +143,7 @@ function render(d: RuleDraft): string {
   return `---\nglobs: "${d.globs.join(", ")}"\n${cond}\n---\n${d.text.trim()}\n`;
 }
 
-export type PreparedRule = { refusal: string } | { rel: string; save: () => string };
+export type PreparedRule = { refusal: string } | { rel: string; content: string; save: () => string };
 
 /** Check the draft. A refusal counts as an attempt; otherwise `save` writes it,
  * so the caller can ask for permission between the check and the write. */
@@ -111,13 +161,18 @@ export function prepareRule(sessionKey: string, cwd: string, draft: RuleDraft): 
     };
   };
 
+  const dir = rulesDirsOf(cwd)[0]!;
+  // About the setup, not the draft: another draft would hit the same wall, so it is not counted as an attempt.
+  if (!insideProject(cwd, dir)) {
+    return { refusal: `Not saved: the rules folder "${dir}" is outside the project (a rulesDir setting or a symlink points out). Do not retry; tell the user.` };
+  }
   const problems = problemsOf(cwd, draft);
   if (problems.length) return fail(problems);
 
-  const dir = rulesDirsOf(cwd)[0]!;
   const rel = `${dir}/${draft.name}.md`;
   return {
     rel,
+    content: render(draft),
     save: () => {
       const path = join(cwd, rel);
       mkdirSync(join(cwd, dir), { recursive: true });

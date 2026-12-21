@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addRule, resetRuleAdd, MAX_TRIES, type RuleDraft } from "../add";
+import { addRule, prepareRule, resetRuleAdd, MAX_TRIES, type RuleDraft } from "../add";
 import { createRuleGuard, loadGuardRules } from "../../rule-guard";
 
 const dirs: string[] = [];
@@ -148,5 +148,72 @@ describe("addRule — attempts", () => {
     expect(addRule("other", d, bad)).toMatch(new RegExp(`attempt 1/${MAX_TRIES}`));
     expect(addRule("other", d, draft())).toContain("Saved");
     expect(addRule("other", d, draft({ name: "second", conditions: ["Nothing"] }))).toMatch(new RegExp(`attempt 1/${MAX_TRIES}`));
+  });
+});
+
+describe("addRule — regexes that run on every later write", () => {
+  const refused = (over: Partial<RuleDraft>) => addRule("s", project(), draft(over));
+
+  it("nested or ambiguous repetition (catastrophic backtracking) is refused", () => {
+    for (const re of ["(a+)+$", "(\\w+\\s?)*x", "(a|aa)+b", "(.*a){12}x", "(x+x+)+y", "(a*)*b", "(\\d+)*print"]) {
+      const out = refused({ conditions: [re], bad: ["aaaaab"], good: ["zzz"] });
+      expect(out).toMatch(/nested|backtrack/i);
+    }
+  });
+
+  it("ordinary regexes, including groups and alternation, still pass", () => {
+    for (const re of ["System\\s*\\.\\s*(out|err)\\s*\\.\\s*print", "(?:foo|bar)\\(", "\\bTODO\\b", "catch\\s*\\(\\s*Exception\\s+\\w+\\s*\\)", "(get|set)[A-Z]\\w*\\("])
+      expect(refused({ name: "x", conditions: [re], bad: [re.includes("TODO") ? "// TODO fix" : re.startsWith("(get") ? "getFoo(" : re.startsWith("(?:") ? "foo(" : re.startsWith("catch") ? "catch (Exception e)" : "System.out.print"], good: ["zzz"] })).toContain("Saved");
+  });
+
+  it("example snippets are capped in number and size", () => {
+    expect(refused({ bad: Array(30).fill('System.out.println("x");') })).toMatch(/at most 20/);
+    expect(refused({ bad: ["System.out.print" + "x".repeat(5000)] })).toMatch(/2000/);
+  });
+});
+
+describe("addRule — where it writes", () => {
+  it("a rules dir configured outside the project is refused, nothing is created", () => {
+    const outer = project();
+    const d = join(outer, "proj");
+    mkdirSync(d);
+    writeFileSync(join(d, ".f-review.json"), JSON.stringify({ rulesDir: "../escape" }));
+    const out = addRule("s", d, draft());
+    expect(out).toMatch(/outside the project/i);
+    expect(existsSync(join(outer, "escape"))).toBe(false);
+  });
+
+  it("an absolute rules dir elsewhere is refused too", () => {
+    const d = project();
+    const other = project();
+    writeFileSync(join(d, ".f-review.json"), JSON.stringify({ rulesDir: join(other, "rules") }));
+    expect(addRule("s", d, draft())).toMatch(/outside the project/i);
+    expect(existsSync(join(other, "rules"))).toBe(false);
+  });
+
+  it("a .fico folder that is a symlink out of the project is refused", () => {
+    const d = project();
+    const other = project();
+    symlinkSync(other, join(d, ".fico"));
+    expect(addRule("s", d, draft())).toMatch(/outside the project/i);
+    expect(existsSync(join(other, "rules", "no-system-out.md"))).toBe(false);
+  });
+
+  it("that refusal is about the setup, not the draft: it does not use up an attempt", () => {
+    const d = project();
+    const other = project();
+    symlinkSync(other, join(d, ".fico"));
+    for (let i = 0; i < MAX_TRIES + 1; i++) expect(addRule("s", d, draft())).not.toMatch(/attempt/);
+  });
+});
+
+describe("prepareRule — what the user is shown before approving", () => {
+  it("returns the exact file content that save() writes", () => {
+    const d = project();
+    const p = prepareRule("s", d, draft());
+    if ("refusal" in p) throw new Error(p.refusal);
+    p.save();
+    expect(p.content).toBe(readFileSync(join(d, p.rel), "utf8"));
+    expect(p.content).toContain("condition: 'System\\.out\\.print'");
   });
 });

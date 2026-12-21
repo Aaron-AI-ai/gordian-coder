@@ -59,7 +59,8 @@ export function createRuleAddModule(input: PluginInput): OpenCodeModule {
           if ("refusal" in prepared) return prepared.refusal;
           try {
             // A new file in the project is an edit: it gets the user's edit policy.
-            await ctx.ask({ permission: "edit", patterns: [prepared.rel], always: [prepared.rel], metadata: {} });
+            // The user approves the exact file, not just its name.
+            await ctx.ask({ permission: "edit", patterns: [prepared.rel], always: [], metadata: { filepath: prepared.rel, content: prepared.content } });
           } catch (e) {
             return `Not saved: permission to write ${prepared.rel} was denied (${(e as Error).message}).`;
           }

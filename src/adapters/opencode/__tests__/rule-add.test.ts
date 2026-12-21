@@ -50,12 +50,16 @@ describe("rule-add module", () => {
 
   test("asks for edit permission on the new file, then writes it", async () => {
     const d = project();
-    const asks: Array<{ permission: string; patterns: string[] }> = [];
-    const ctx = { sessionID: "s", ask: async (a: { permission: string; patterns: string[] }) => void asks.push(a) };
+    const asks: Array<{ permission: string; patterns: string[]; metadata: Record<string, unknown> }> = [];
+    const ctx = { sessionID: "s", ask: async (a: { permission: string; patterns: string[]; metadata: Record<string, unknown> }) => void asks.push(a) };
     const out = await createRuleAddModule(input(d)).tools[RULE_ADD_TOOL]!.execute(args(), ctx as never);
     expect(String(out)).toContain("Saved .fico/rules/no-system-out.md");
     expect(asks).toEqual([expect.objectContaining({ permission: "edit", patterns: [".fico/rules/no-system-out.md"] })]);
-    expect(readFileSync(join(d, ".fico/rules/no-system-out.md"), "utf8")).toContain("condition: 'System\\.out\\.print'");
+    const written = readFileSync(join(d, ".fico/rules/no-system-out.md"), "utf8");
+    expect(written).toContain("condition: 'System\\.out\\.print'");
+    // the user approves the exact file: path and full content, not just a name
+    expect(asks[0].metadata.filepath).toBe(".fico/rules/no-system-out.md");
+    expect(asks[0].metadata.content).toBe(written);
   });
 
   test("a refused draft asks for nothing and writes nothing", async () => {
