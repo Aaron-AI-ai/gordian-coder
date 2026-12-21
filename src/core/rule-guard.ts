@@ -37,9 +37,20 @@ import { FRONTMATTER, parseRule, ruleFiles, rulesDirsOf } from "./review/evidenc
 
 export const DEFAULT_BLOCK_LIMIT = 3;
 const MAX_RULE_CHARS = 1_500;
-// A write is checked up to this many characters: a regex that backtracks badly
-// then costs a bounded amount, not megabytes' worth.
-const MAX_CHECKED_CHARS = 200_000;
+// A write is checked in windows of this size, overlapping so a match that
+// straddles a boundary is still seen: a regex that backtracks badly then costs
+// a bounded amount per window, and nothing in a large write goes unchecked.
+const WINDOW = 200_000;
+const OVERLAP = 10_000;
+
+function windows(text: string): string[] {
+  if (text.length <= WINDOW) return [text];
+  const out: string[] = [];
+  for (let at = 0; ; at += WINDOW - OVERLAP) {
+    out.push(text.slice(at, at + WINDOW));
+    if (at + WINDOW >= text.length) return out;
+  }
+}
 
 interface GuardRule {
   file: string;
@@ -184,7 +195,7 @@ export function createRuleGuard(directory: string) {
       const path = typeof args.filePath === "string" ? args.filePath : "";
       if (!path) return;
       const rel = relative(directory, isAbsolute(path) ? path : resolve(directory, path)).split("\\").join("/");
-      const texts = newTexts(args).map((t) => t.slice(0, MAX_CHECKED_CHARS));
+      const texts = newTexts(args).flatMap(windows);
       const hit = rules.filter((r) => covers(r, rel) && texts.some((t) => r.patterns.some((p) => p.test(t))));
       if (!hit.length) return;
 

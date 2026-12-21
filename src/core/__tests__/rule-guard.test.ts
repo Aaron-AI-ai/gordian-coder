@@ -197,11 +197,29 @@ describe("rule guard: bash bypass", () => {
   });
 });
 
-describe("how much of a write the rules read", () => {
-  test("a very large write is checked up to a cap, so a slow regex cannot stall on megabytes", () => {
+describe("a very large write is still checked in full", () => {
+  test("a violation anywhere is found: the start, far past 200k, and the very end", () => {
     rule("no-out.md", LOG_RULE);
     const g = createRuleGuard(dir);
-    expect(() => write(g, `System.out.println(1);\n${"x".repeat(500_000)}`)).toThrow(/Use the @Slf4j/);
-    expect(() => write(g, `${"x".repeat(300_000)}\nSystem.out.println(1);`, { id: "c2" })).not.toThrow();
+    const pad = (n: number) => "x".repeat(n);
+    const hit = "System.out.println(1);";
+    expect(() => write(g, `${hit}\n${pad(500_000)}`, { id: "a" })).toThrow(/Use the @Slf4j/);
+    expect(() => write(g, `${pad(300_000)}\n${hit}`, { id: "b" })).toThrow(/Use the @Slf4j/);
+    expect(() => write(g, `${pad(1_200_000)}${hit}`, { id: "c" })).toThrow(/Use the @Slf4j/);
+  });
+
+  test("a violation that straddles a window boundary is found", () => {
+    rule("no-out.md", LOG_RULE);
+    const g = createRuleGuard(dir);
+    const hit = "System.out.println(1);";
+    for (const edge of [200_000, 190_000, 390_000]) {
+      const text = `${"x".repeat(edge - 5)}${hit}${"x".repeat(1000)}`;
+      expect(() => write(g, text, { id: `e${edge}` })).toThrow(/Use the @Slf4j/);
+    }
+  });
+
+  test("a large clean write passes", () => {
+    rule("no-out.md", LOG_RULE);
+    expect(() => write(createRuleGuard(dir), "x".repeat(900_000))).not.toThrow();
   });
 });
