@@ -39,6 +39,25 @@ describe("parseMapperXml", () => {
     expect(b.fragments).toEqual([{ id: "cols", sql: "ord_no, acnt_no" }]);
   });
 
+  test("the comment right above a statement is its title", () => {
+    const titles = parseMapperXml(`<mapper namespace="a">
+      <!-- 금융거래목적확인서
+           미징수 계좌 조회 -->
+      <select id="a">SELECT 1</select>
+      <!-- ===== 주문 삭제 ===== --><delete id="b">DELETE FROM t</delete>
+      <select id="none">SELECT 1</select>
+      <!-- 옛 제목 --> <sql id="cols">x</sql>
+      <select id="afterSql">SELECT 1</select>
+      <!-- <select id="old">SELECT 1</select> -->
+      <select id="afterOld">SELECT 1</select>
+      <!-- 1 --><!-- 가까운 제목 -->
+      <select id="near">SELECT 1</select>
+      <!-- ------ -->
+      <select id="line">SELECT 1</select>
+    </mapper>`)!.statements.map((s) => [s.id, s.title]);
+    expect(titles).toEqual([["a", "금융거래목적확인서 미징수 계좌 조회"], ["b", "주문 삭제"], ["none", undefined], ["afterSql", undefined], ["afterOld", undefined], ["near", "가까운 제목"], ["line", undefined]]);
+  });
+
   test("null without a namespace, throws on an unclosed statement", () => {
     expect(parseMapperXml("<configuration/>")).toBeNull();
     expect(() => parseMapperXml('<mapper namespace="a"><select id="x">SELECT 1</mapper>')).toThrow();

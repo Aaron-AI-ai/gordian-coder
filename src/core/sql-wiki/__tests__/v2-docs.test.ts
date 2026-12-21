@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { describeDoc, docState, enrichDoc, markRemoved, planEntries, sqlDocs, writeEntries } from "../docs";
+import { describeDoc, docBody, docState, enrichDoc, markRemoved, planEntries, sqlDocs, writeEntries } from "../docs";
 import { scanTarget } from "../scan";
 import { MAPPER, NS, XML_ORA, XML_PG, project, write } from "./fixtures";
 
@@ -51,6 +51,20 @@ describe("links and format", () => {
   test("usage is written as project path and line", () => {
     run();
     expect(read(`${PG}/selectOrder`)).toContain("`shop: shop-online/src/main/java/a/b/service/OrderService.java:11`");
+  });
+});
+
+describe("xml title", () => {
+  test("a rerun adds it to an existing document without touching the description, and the describer sees it", () => {
+    run();
+    const key = `${PG}/selectOrder`;
+    describeDoc(out, key, "주문 조회");
+    enrichDoc(out, key, ENRICH);
+    write(root, XML_PG, MAPPER().replace("<select id", '<!-- 주문 "단건" 조회 -->\n  <select id'));
+    expect(run().entries.find((e) => e.key === key)!.status).toBe("same");
+    expect(read(key)).toContain('xml_title: "주문 \\"단건\\" 조회"');
+    expect(docState(out, key)).toMatchObject({ described: true, enriched: true });
+    expect(docBody(out, key).meta.xml_title).toBe('주문 "단건" 조회');
   });
 });
 

@@ -275,6 +275,7 @@ function render(entry: Entry, scan: Scan, outDir: string, old: ReturnType<typeof
     "type: SQL",
     ...(old.review ? ["review: caution"] : []),
     `title: ${yaml(s.id)}`,
+    ...(s.title ? [`xml_title: ${yaml(s.title)}`] : []),
     `description: ${yaml(described ? (value(oldMeta, "description") ?? "") : "")}`,
     `domain: ${yaml(d?.domain ?? "")}`,
     `category: ${yaml(d?.category ?? "")}`,
@@ -391,7 +392,7 @@ export function docBody(outDir: string, key: string): { meta: Record<string, str
   const raw = rawOf(outDir, key);
   const meta = front(raw);
   const body = raw.slice(raw.indexOf("\n---", 3) + 4).replace(DESC, "").split(/^##[ \t]*메모[ \t]*$/m)[0]!.trim();
-  return { meta: Object.fromEntries(["query_type", "dbms", "parameter_type", "result_type"].map((n) => [n, value(meta, n) ?? ""])), body };
+  return { meta: Object.fromEntries(["xml_title", "query_type", "dbms", "parameter_type", "result_type"].map((n) => [n, value(meta, n) ?? ""])), body };
 }
 
 export function describeDoc(outDir: string, key: string, description: string): void {

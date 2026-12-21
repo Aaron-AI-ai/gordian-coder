@@ -17,6 +17,8 @@ export interface Statement {
   parameterType?: string;
   resultType?: string;
   databaseId?: string;
+  /** The comment right above the tag: the name its developer gave the query. */
+  title?: string;
 }
 
 export interface MapperXml {
@@ -42,6 +44,16 @@ interface Element {
   tag: string;
   attrs: string;
   inner: string;
+  title?: string;
+}
+
+/** The comment that ends where the tag starts. One holding a tag is commented-out XML, not a title. */
+function titleAbove(before: string): string | undefined {
+  const above = before.trimEnd();
+  if (!above.endsWith("-->")) return undefined;
+  const text = above.slice(above.lastIndexOf("<!--") + 4, -3);
+  if (/<\/?\w/.test(text)) return undefined;
+  return text.replace(/[=*-]{3,}/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) || undefined;
 }
 
 function elements(xml: string, masked: string): Element[] {
@@ -54,7 +66,7 @@ function elements(xml: string, masked: string): Element[] {
     close.lastIndex = start;
     const end = close.exec(masked);
     if (!end) throw new Error(`<${m[1]} ${m[2]!.trim()}> is not closed`);
-    out.push({ tag: m[1]!, attrs: xml.slice(m.index, start), inner: xml.slice(start, end.index) });
+    out.push({ tag: m[1]!, attrs: xml.slice(m.index, start), inner: xml.slice(start, end.index), title: titleAbove(xml.slice(0, m.index)) });
     open.lastIndex = close.lastIndex;
   }
   return out;
@@ -96,6 +108,7 @@ export function parseMapperXml(xml: string): MapperXml | null {
         parameterType: attr(e.attrs, "parameterType"),
         resultType: attr(e.attrs, "resultType") ?? attr(e.attrs, "resultMap"),
         databaseId: attr(e.attrs, "databaseId"),
+        title: e.title,
       };
     });
   return { namespace, statements, fragments: new Map([...fragments].map(([id, inner]) => [id, body(inner)])) };
