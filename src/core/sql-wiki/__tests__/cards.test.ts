@@ -80,6 +80,7 @@ describe("cards", () => {
     fs.writeFileSync(doc, fs.readFileSync(doc, "utf-8").replace('reference: "recommended"', 'reference: "caution"'));
     writeCards(out);
     expect(fs.existsSync(path.join(out, "cards/select/offset-page"))).toBe(false);
+    expect(fs.existsSync(path.join(out, "cards/index.md"))).toBe(false);
   });
 
   test("an SQL doc links to its card, keeps the link on a rerun, and loses it with the card", () => {

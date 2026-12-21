@@ -187,7 +187,7 @@ export function writeCards(outDir: string): { cards: number; undecided: string[]
   if (made.length > 0) {
     const body = ["---", "type: SQL Card Index", 'title: "카드"', "---", "", "# 카드", "", ...made.map(line), ""].join("\n");
     if (!same(index, body)) writeAtomic(index, body);
-  }
+  } else fs.rmSync(index, { force: true });
   for (const key of sqlDocs(outDir)) setCardLink(outDir, key, linked.get(key) ?? "");
   patchRoot(outDir, made, index);
   return { cards: made.length, undecided: made.filter((m) => m.undecided).map((m) => m.type) };
