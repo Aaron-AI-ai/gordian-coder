@@ -37,6 +37,9 @@ import { FRONTMATTER, parseRule, ruleFiles, rulesDirsOf } from "./review/evidenc
 
 export const DEFAULT_BLOCK_LIMIT = 3;
 const MAX_RULE_CHARS = 1_500;
+// A write is checked up to this many characters: a regex that backtracks badly
+// then costs a bounded amount, not megabytes' worth.
+const MAX_CHECKED_CHARS = 200_000;
 
 interface GuardRule {
   file: string;
@@ -181,7 +184,7 @@ export function createRuleGuard(directory: string) {
       const path = typeof args.filePath === "string" ? args.filePath : "";
       if (!path) return;
       const rel = relative(directory, isAbsolute(path) ? path : resolve(directory, path)).split("\\").join("/");
-      const texts = newTexts(args);
+      const texts = newTexts(args).map((t) => t.slice(0, MAX_CHECKED_CHARS));
       const hit = rules.filter((r) => covers(r, rel) && texts.some((t) => r.patterns.some((p) => p.test(t))));
       if (!hit.length) return;
 

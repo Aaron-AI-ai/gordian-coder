@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { addRule, prepareRule, resetRuleAdd, MAX_TRIES, type RuleDraft } from "../add";
@@ -215,5 +215,55 @@ describe("prepareRule — what the user is shown before approving", () => {
     p.save();
     expect(p.content).toBe(readFileSync(join(d, p.rel), "utf8"));
     expect(p.content).toContain("condition: 'System\\.out\\.print'");
+  });
+});
+
+describe("addRule — stricter repetition check", () => {
+  const out = (re: string, bad: string) => addRule("s", project(), draft({ name: "x", conditions: [re], bad: [bad], good: ["zzz"] }));
+
+  it("a repeated group may alternate only literal words that start differently", () => {
+    expect(out("(?:foo|bar)+", "foobar")).toContain("Saved");
+    for (const re of ["(foo|fob)+", "(\\w|\\d)+", "(a|)+", "(.|x)+"]) expect(out(re, "foo")).toMatch(/backtrack/i);
+  });
+
+  it("a repeated group holding an optional part is refused", () => {
+    for (const re of ["(a?)+b", "(\\s?x)+", "(a(?:b)?)+c"]) expect(out(re, "aab")).toMatch(/backtrack/i);
+  });
+});
+
+describe("addRule — the folder is checked where it is written", () => {
+  it("a dangling symlink as the rules folder is refused and its target is not created", () => {
+    const d = project();
+    const other = project();
+    symlinkSync(join(other, "nowhere"), join(d, ".fico"));
+    expect(addRule("s", d, draft())).toMatch(/outside the project|not a folder/i);
+    expect(existsSync(join(other, "nowhere"))).toBe(false);
+  });
+
+  it("a folder swapped for a link between the check and the write is caught at the write", () => {
+    const d = project();
+    const other = project();
+    const p = prepareRule("s", d, draft());
+    if ("refusal" in p) throw new Error(p.refusal);
+    symlinkSync(other, join(d, ".fico")); // after the check, before save
+    expect(p.save()).toMatch(/outside the project/i);
+    expect(existsSync(join(other, "rules", "no-system-out.md"))).toBe(false);
+    expect(lstatSync(join(d, ".fico")).isSymbolicLink()).toBe(true);
+  });
+
+  it("a file that appeared between the check and the write is never overwritten", () => {
+    const d = project();
+    const p = prepareRule("s", d, draft());
+    if ("refusal" in p) throw new Error(p.refusal);
+    mkdirSync(join(d, ".fico/rules"), { recursive: true });
+    writeFileSync(join(d, ".fico/rules/no-system-out.md"), "theirs");
+    expect(p.save()).toMatch(/already exists/i);
+    expect(readFileSync(join(d, ".fico/rules/no-system-out.md"), "utf8")).toBe("theirs");
+  });
+
+  it("an absolute rules folder is refused even when it points inside the project", () => {
+    const d = project();
+    writeFileSync(join(d, ".f-review.json"), JSON.stringify({ rulesDir: join(d, "rules") }));
+    expect(addRule("s", d, draft())).toMatch(/outside the project|relative/i);
   });
 });

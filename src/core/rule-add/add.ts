@@ -9,8 +9,8 @@
  * write-time guard enforces, so one rule works in both places.
  */
 
-import { existsSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { existsSync, lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { ruleFiles, rulesDirsOf } from "../review/evidence/rubric";
 import { loadGuardRules } from "../rule-guard";
 
@@ -40,15 +40,39 @@ export function resetRuleAdd(): void {
   tries.clear();
 }
 
-/** Is `dir` (relative to the project, or absolute) inside the project once
- * symlinks are followed? The nearest existing ancestor decides for a folder
- * that does not exist yet. */
-function insideProject(cwd: string, dir: string): boolean {
-  const root = realpathSync(cwd);
-  let p = resolve(cwd, dir);
-  while (!existsSync(p) && dirname(p) !== p) p = dirname(p);
-  const real = realpathSync(p);
-  return real === root || real.startsWith(root + sep);
+/** The rules folder as the readers see it (`join(cwd, dir)`), or null when it is
+ * absolute, or ends up outside the project once symlinks are followed. A
+ * folder that does not exist yet is judged by its nearest existing ancestor;
+ * a dangling link counts as existing and is refused. */
+function containedDir(cwd: string, dir: string): string | null {
+  if (isAbsolute(dir)) return null;
+  const target = join(cwd, dir);
+  let p = target;
+  for (;;) {
+    try {
+      lstatSync(p);
+      break;
+    } catch {
+      if (dirname(p) === p) return null;
+      p = dirname(p);
+    }
+  }
+  try {
+    const root = realpathSync(cwd);
+    const real = realpathSync(p);
+    return real === root || real.startsWith(root + sep) ? target : null;
+  } catch {
+    return null; // a dangling link, or a folder that cannot be resolved
+  }
+}
+
+/** Plain words (no regex syntax but escaped punctuation) that start differently,
+ * so no two branches can match the same text. */
+function disjointWords(branches: string[]): boolean {
+  const word = /^(?:[^\\.[\](){}*+?^$|]|\\[^A-Za-z0-9])+$/;
+  if (!branches.every((b) => word.test(b))) return false;
+  const firsts = branches.map((b) => (b[0] === "\\" ? b.slice(0, 2) : b[0]));
+  return new Set(firsts).size === firsts.length;
 }
 
 /** A regex shape that can backtrack catastrophically: a quantified group whose
@@ -68,11 +92,10 @@ function backtrackRisk(src: string): string | undefined {
       const start = open.pop()!;
       if (!/^(\*|\+|\{)/.test(src.slice(i + 1, i + 2))) continue;
       const body = src.slice(start + 1, i).replace(/^\?[:=!]|^\?<[=!]/, "");
+      const plain = body.replace(/\\./g, "E").replace(/\[(?:\\.|[^\]])*\]/g, "X");
       if (unbounded(body)) return "a repeated group that itself repeats (nested quantifiers)";
-      const branches = body.split("|");
-      if (branches.length > 1 && branches.some((b, x) => b === "" || branches.some((o, y) => x !== y && b.startsWith(o)))) {
-        return "a repeated group with overlapping alternatives";
-      }
+      if (/[^(]\?/.test(plain)) return "a repeated group with an optional part";
+      if (body.includes("|") && !disjointWords(body.split("|"))) return "a repeated group with alternatives that are not distinct plain words";
     }
   }
   return undefined;
@@ -163,20 +186,32 @@ export function prepareRule(sessionKey: string, cwd: string, draft: RuleDraft): 
 
   const dir = rulesDirsOf(cwd)[0]!;
   // About the setup, not the draft: another draft would hit the same wall, so it is not counted as an attempt.
-  if (!insideProject(cwd, dir)) {
+  if (!containedDir(cwd, dir)) {
     return { refusal: `Not saved: the rules folder "${dir}" is outside the project (a rulesDir setting or a symlink points out). Do not retry; tell the user.` };
   }
   const problems = problemsOf(cwd, draft);
   if (problems.length) return fail(problems);
 
   const rel = `${dir}/${draft.name}.md`;
+  const content = render(draft);
   return {
     rel,
-    content: render(draft),
+    content,
     save: () => {
-      const path = join(cwd, rel);
-      mkdirSync(join(cwd, dir), { recursive: true });
-      writeFileSync(path, render(draft));
+      // Checked again where it is written: the folder may have changed since the check.
+      const outside = () => ({ refusal: `Not saved: the rules folder "${dir}" is outside the project. Do not retry; tell the user.` }).refusal;
+      const target = containedDir(cwd, dir);
+      if (!target) return outside();
+      mkdirSync(target, { recursive: true });
+      const made = containedDir(cwd, dir);
+      if (!made) return outside();
+      const path = join(made, `${draft.name}.md`);
+      try {
+        writeFileSync(path, content, { flag: "wx" }); // never overwrites, never follows a link at the file
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EEXIST") return `Not saved: ${rel} already exists; it is never overwritten, pick another name.`;
+        throw e;
+      }
 
       // Read it back with the reader that will enforce it: a file the guard cannot
       // parse the way it was written is worse than no file.

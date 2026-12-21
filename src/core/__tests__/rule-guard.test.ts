@@ -196,3 +196,12 @@ describe("rule guard: bash bypass", () => {
     expect(g.after("b4", "bash")).toMatch(/not checked|bypass|without/i);
   });
 });
+
+describe("how much of a write the rules read", () => {
+  test("a very large write is checked up to a cap, so a slow regex cannot stall on megabytes", () => {
+    rule("no-out.md", LOG_RULE);
+    const g = createRuleGuard(dir);
+    expect(() => write(g, `System.out.println(1);\n${"x".repeat(500_000)}`)).toThrow(/Use the @Slf4j/);
+    expect(() => write(g, `${"x".repeat(300_000)}\nSystem.out.println(1);`, { id: "c2" })).not.toThrow();
+  });
+});
