@@ -9,10 +9,6 @@ A request rarely says everything that decides the result. Go through the rows th
 
 List at most 7, the ones that change the result most first. Never decide one silently. One row is always there: blank and NULL parameters and values.
 
-## Code values
-
-Every code value the plan compares with (`'03'`, `'0'`, `'Y'`) comes from the request, the found SQL, the column comment or the sample rows of the schema. Look at the sample rows before writing one: a flag stored as `'0'`/`'1'` is not `'N'`/`'Y'`. The plugin refuses a plan with a code value none of these gives, unless the value is in the open points as your guess.
-
 ## Reading
 
 | Point | What differs |

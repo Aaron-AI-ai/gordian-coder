@@ -32,8 +32,6 @@ export interface TableSchema {
   comment?: string | null;
   primary_key: string[];
   columns: Array<{ name: string; type: string; nullable: boolean; comment?: string | null }>;
-  /** A few rows of the table as text, when fico-mcp could read them. */
-  sample_rows?: Array<Record<string, string | null>> | null;
 }
 
 export interface SqlPlanInputs {

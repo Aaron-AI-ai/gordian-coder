@@ -105,14 +105,6 @@ describe("plan", () => {
     expect(plan()).toContain("Plan recorded");
   });
 
-  test("a code value nothing gives is refused; a sample row, the request or the open points give it", () => {
-    find();
-    const schema = { tables_info: [{ table_name: "od_tbt_ord", primary_key: ["ord_no"], columns: [{ name: "ord_stat_code", type: "CHAR(2)", nullable: false }], sample_rows: [{ ord_stat_code: "03" }] }] };
-    noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri: "fico://databases/pg/tables/od_tbt_ord/info" }, JSON.stringify(schema));
-    expect(plan(undefined, `조건: ORD_STAT_CODE IN ('03', '99')\n${NOTE}`)).toContain("ORD_STAT_CODE = '99'");
-    expect(plan(undefined, `조건: A.ORD_STAT_CODE = '03'\n${NOTE}`)).toContain("Plan recorded");
-    expect(plan(undefined, `조건: ORD_STAT_CODE <> '99'\n${NOTE}\n| 2 | 상태코드 | '99' 제외로 추정 | 다른 값 |`)).toContain("Plan recorded");
-  });
 
   test('"none" is a valid answer when nothing found is similar', () => {
     wiki();

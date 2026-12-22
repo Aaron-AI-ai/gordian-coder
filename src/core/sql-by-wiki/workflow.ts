@@ -95,7 +95,7 @@ const schemasOf = (session: SqlSession): TableSchema[] => {
 function schemasIn(output: string): TableSchema[] {
   const tables = isFailedResource(output) ? undefined : jsonBody(output)?.tables_info;
   return Array.isArray(tables)
-    ? tables.filter((t) => typeof t?.table_name === "string" && Array.isArray(t.columns)).map((t) => ({ table_name: t.table_name, comment: t.comment, primary_key: t.primary_key ?? [], columns: t.columns, sample_rows: t.sample_rows }))
+    ? tables.filter((t) => typeof t?.table_name === "string" && Array.isArray(t.columns)).map((t) => ({ table_name: t.table_name, comment: t.comment, primary_key: t.primary_key ?? [], columns: t.columns }))
     : [];
 }
 
@@ -109,31 +109,6 @@ export function openPoints(note: string): string | undefined {
   const rest = note.slice(at).split("\n").slice(1).join("\n");
   const next = rest.search(/^#{1,6}\s/m);
   return next < 0 ? rest : rest.slice(0, next);
-}
-
-const CODE_COLUMN = /(CODE|_CD|_YN|_TP|DVSN|CLSS|_GB)$/i;
-
-/**
- * Code values the plan compares with, that nothing it read gives: not the request, the found SQL,
- * the column comment, the sample rows, nor the plan's own open points. Seen in the evaluation: a model
- * writes `'N'` for a flag stored as `'0'`, and the query returns nothing.
- */
-export function unsourcedCodes(note: string, request: string, schemas: TableSchema[], foundSql: string[]): string[] {
-  const body = note.replace(openPoints(note) ?? "\u0000", "");
-  const sources = [request, openPoints(note) ?? "", ...foundSql].join("\n");
-  const columns = new Map(schemas.flatMap((t) => t.columns.map((c) => [c.name.toUpperCase(), { c, rows: t.sample_rows ?? [] }] as const)));
-  const out: string[] = [];
-  for (const m of body.matchAll(/\b(?:\w+\.)?(\w+)\s*(?:=|<>|!=|(?:NOT\s+)?IN\s*\()\s*((?:'[^']*'\s*,?\s*)+)/gi)) {
-    const name = m[1]!.toUpperCase();
-    const col = columns.get(name);
-    if (!col || !CODE_COLUMN.test(name)) continue;
-    const seen = new Set(col.rows.map((r) => String(Object.entries(r).find(([k]) => k.toUpperCase() === name)?.[1] ?? "").trim()));
-    for (const v of [...m[2]!.matchAll(/'([^']*)'/g)].map((x) => x[1]!.trim())) {
-      if (!v || seen.has(v) || (col.c.comment ?? "").includes(v) || sources.includes(`'${v}'`) || new RegExp(`(^|[^\\w])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w]|$)`).test(request)) continue;
-      out.push(`${name} = '${v}'`);
-    }
-  }
-  return [...new Set(out)];
 }
 
 /** `#{name}` of the SQL that the request, which names its parameters, does not have. */
@@ -209,10 +184,6 @@ const workflow = createSqlWorkflow({
     const open = openPoints(note);
     if (open === undefined || !/^\s*\|.*\|\s*$/m.test(open) && !/없음/.test(open)) return `Rejected: the plan does not say what the request leaves open. Read the skill's \`docs/open-points.md\`, end your reply and \`note\` with a \`${OPEN_POINTS}\` heading on its own line and the table under it (번호, 기준, 이 계획의 선택, 다르게 하면; "없음" when nothing is open), and submit the whole plan again.`;
     if (!/NULL|빈 ?값|공백/i.test(open)) return `Rejected: \`${OPEN_POINTS}\` has no row on blank and NULL. Add one: what a blank or NULL parameter does, and what a missing value comes back as. Show it in your reply and submit the whole plan again.`;
-    const tables = new Set(inputs.tables.map((t) => t.toLowerCase()));
-    const known = [...(schemas.get(session)?.entries() ?? [])].filter(([k]) => k.startsWith(`${inputs.db_id}/`) && tables.has(k.slice(inputs.db_id.length + 1))).map(([, t]) => t);
-    const codes = unsourcedCodes(note, session.request, known, sqlByKey(session.cwd, [...session.found]).map((r) => r.sql));
-    if (codes.length) return `Rejected: nothing you read gives these code values: ${codes.join(", ")}. Not the request, the found SQL, the column comment nor the sample rows. Look at the sample rows of the schema again. If the value stays unknown, ask the user and END YOUR TURN, or list it in \`${OPEN_POINTS}\` as your guess. Then submit the whole plan again.`;
     return undefined;
   },
 

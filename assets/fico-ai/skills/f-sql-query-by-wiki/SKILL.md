@@ -17,7 +17,7 @@ The plugin enforces four stages and names the next one in every stage result.
 | Table and column names, types, primary key | the schema from fico-mcp (`columns`, `primary_key`, `foreign_keys`) |
 | Korean column names | the schema's `comment`; when it is empty, the comments in the found SQL |
 | Join keys | the schema's `foreign_keys`, else a join in the found SQL, else equal primary-key columns. Say in the plan which one it was |
-| Code values (`'00'`, `'03'`) and their meaning | the request, the found SQL and its comments, the column comment, the sample rows of the schema. If none shows the value, ask the user |
+| Code values (`'00'`, `'03'`) and their meaning | the found SQL and its comments. If neither shows the meaning, ask the user |
 | Layout, aliases, comments, CHAR handling, paging | the found SQL |
 
 A wiki description is written by a model and can be wrong. The SQL itself and `xml_title` win.
