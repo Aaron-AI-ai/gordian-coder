@@ -26,6 +26,14 @@ export type QueryType = "select" | "insert" | "update" | "delete" | "merge";
 /** `unavailable`: the database could not be asked, which says nothing about the SQL. */
 export type Explained = { state: "valid" } | { state: "invalid" | "unavailable"; error: string };
 
+/** A table as fico-mcp describes it. */
+export interface TableSchema {
+  table_name: string;
+  comment?: string | null;
+  primary_key: string[];
+  columns: Array<{ name: string; type: string; nullable: boolean; comment?: string | null }>;
+}
+
 export interface SqlPlanInputs {
   db_id: string;
   dbms: (typeof DBMS)[number];
@@ -80,13 +88,15 @@ export interface SqlWorkflowSpec {
   PASS_NOTE?: string;
   /** Problems of the submitted SQL when the model reports a pass; any sends it back to generate. */
   check(session: SqlSession): string[];
-  noteTool?(session: SqlSession, tool: string, output: string, args: Record<string, unknown>): void;
+  noteTool?(session: SqlSession, tool: string, output: string, args: Record<string, unknown>, metadata: Record<string, unknown>): void;
   /** Why this otherwise complete plan is refused. */
   planProblem?(session: SqlSession, inputs: SqlPlanInputs, note: string): string | undefined;
   /** Added to the generate guide when the plan is approved. */
   approvedText?(session: SqlSession): string | undefined;
   /** Why a pass is not taken yet; does not count as rework. */
   verifyProblem?(session: SqlSession): string | undefined;
+  /** Said with a pass. */
+  passedText?(session: SqlSession): string | undefined;
   reportLines?(session: SqlSession): string[];
 }
 
@@ -162,7 +172,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
   ): void {
     const session = sessions.get(sessionId);
     if (!session) return;
-    spec.noteTool?.(session, tool, output, args);
+    spec.noteTool?.(session, tool, output, args, metadata);
     if (tool !== "read_mcp_resource") return;
     if (metadata.server !== MCP_SERVER || typeof metadata.uri !== "string" || isFailedResource(output)) return;
     const match = INFO_URI.exec(normalizeUri(metadata.uri));
@@ -276,7 +286,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     const problems = input.result === "pass" ? spec.check(session) : [];
     if (input.result === "pass" && problems.length === 0) {
       session.verification = "passed";
-      return advance(session, "report", "Verification passed.");
+      return advance(session, "report", ["Verification passed.", spec.passedText?.(session)].filter(Boolean).join("\n"));
     }
 
     const detail = problems.length > 0 ? `The plugin found problems:\n${problems.join("\n")}` : input.note;

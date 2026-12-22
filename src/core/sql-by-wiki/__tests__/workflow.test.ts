@@ -138,4 +138,21 @@ describe("verify", () => {
     explain(sql, { valid: true });
     expect(pass()).toContain("WHERE 1=1");
   });
+
+  test("a continue key joined with || goes back to generate", () => {
+    const sql = "SELECT ord_no FROM od_tbt_ord WHERE 1=1 AND acnt_no || ord_no > #{acntNo} || #{ordNo} ORDER BY acnt_no, ord_no";
+    completeStage(SID, { stage: "generate", sql });
+    explain(sql, { valid: true });
+    expect(pass()).toContain("`||`");
+    expect(getSession(SID)!.stage).toBe("generate");
+  });
+
+  test("NOT IN over a column the fetched schema allows to be NULL goes back to generate", () => {
+    const columns = [{ name: "ord_no", type: "CHAR(10)", nullable: false }, { name: "org_ord_no", type: "CHAR(10)", nullable: true }];
+    noteToolResult(SID, "read_mcp_resource", { uri: "fico://databases/pg/tables/od_tbt_ord/info" }, JSON.stringify({ tables_info: [{ table_name: "od_tbt_ord", primary_key: ["ord_no"], columns }] }));
+    const sql = "SELECT ord_no FROM od_tbt_ord WHERE 1=1 AND ord_no NOT IN (SELECT org_ord_no FROM od_tbt_ord)";
+    completeStage(SID, { stage: "generate", sql });
+    explain(sql, { valid: true });
+    expect(pass()).toContain("NOT EXISTS");
+  });
 });
