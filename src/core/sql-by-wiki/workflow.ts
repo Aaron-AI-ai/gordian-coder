@@ -153,6 +153,7 @@ export const { startSession, getSession, endSession, noteUserMessage, takeAbortR
 /** The search tool; inside this workflow it also records what a plan may name as references. */
 export function search(sessionId: string, cwd: string, input: SearchInput): string {
   if (!input.query?.trim()) return "Rejected: `query` is missing. Say in Korean business words what the query should do.";
+  if (!input.dbms) return "Rejected: `dbms` is missing. Read `fico://databases` and search with the dbms (oracle or postgresql) of the database you write for.";
   const { text, keys } = searchWiki(cwd, input);
   const session = getSession(sessionId);
   if (session) session.found = new Set([...(session.found ?? []), ...keys]);

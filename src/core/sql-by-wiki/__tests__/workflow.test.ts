@@ -57,6 +57,11 @@ describe("plan", () => {
     expect(plan()).toContain("search the SQL wiki first");
   });
 
+  test("a search without the database is refused and does not count", () => {
+    expect(search(SID, cwd, { query: "주문", tables: ["od_tbt_ord"] })).toContain("`dbms` is missing");
+    expect(plan()).toContain("search the SQL wiki first");
+  });
+
   test("without a wiki the schema alone is enough", () => {
     expect(find()).toContain("schema alone");
     expect(plan()).toContain("Plan recorded");

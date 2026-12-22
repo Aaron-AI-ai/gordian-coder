@@ -35,7 +35,7 @@ describe("sql-by-wiki module", () => {
   test("a search and an EXPLAIN in the session are recorded, writes are blocked", async () => {
     const m = createSqlByWikiModule(input);
     await m.commandBefore!({ command: wf.COMMAND_NAME, sessionID: SID, arguments: "x" }, { parts: [] });
-    await m.tools[wf.SEARCH_TOOL]!.execute({ query: "x" }, { sessionID: SID } as never);
+    await m.tools[wf.SEARCH_TOOL]!.execute({ query: "x", dbms: "postgresql" }, { sessionID: SID } as never);
     const session = wf.getSession(SID)!;
     expect(session.found).toEqual(new Set());
     session.inputs = { db_id: "pg", dbms: "postgresql", tables: ["t"], query_types: ["select"] };

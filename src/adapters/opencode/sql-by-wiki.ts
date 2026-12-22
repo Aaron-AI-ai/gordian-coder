@@ -59,7 +59,7 @@ export function createSqlByWikiModule(input: PluginInput): OpenCodeModule {
         args: {
           query: z.string().describe("What the query should do, in Korean business words, e.g. '고객번호로 전체 계좌 조회'"),
           tables: z.array(z.string()).optional().describe("Tables it will use, when known"),
-          dbms: dbms.optional(),
+          dbms: dbms.describe("Database the SQL is written for: SQL of this database comes first"),
           query_type: z.enum(wf.QUERY_TYPES).optional(),
         },
         execute: async (args, ctx) => wf.search(ctx.sessionID, input.directory, args),
