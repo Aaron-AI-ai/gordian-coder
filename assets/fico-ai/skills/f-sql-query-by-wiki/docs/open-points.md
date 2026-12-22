@@ -16,7 +16,7 @@ This project often turns blank and NULL into `' '`, so its SQL matches and retur
 - a key parameter: `COL = COALESCE(NULLIF(RTRIM(#{p}), ''), ' '::CHAR(n))`, so a blank or NULL parameter finds the rows whose key is blank, instead of no row;
 - an output column, often from a LEFT JOIN: `COALESCE(NULLIF(B.NM, ''), ' '::CHAR(n))`, so a missing name comes back as `' '`, not NULL; a count or an amount as 0.
 
-Follow the found SQL when it does one of these. Otherwise say per key parameter and per output column that can be missing what your plan does, and what differs otherwise.
+Follow the found SQL when it does one of these. Otherwise keep blank and NULL as they are, and offer the conversion in the row: per key parameter and per output column that can be missing, what your plan does and what differs otherwise.
 
 ## Code values
 
