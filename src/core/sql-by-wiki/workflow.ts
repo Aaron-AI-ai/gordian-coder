@@ -128,6 +128,7 @@ const workflow = createSqlWorkflow({
       : undefined,
   PASS_NOTE: "모델이 점검 내용을 따로 남기지 않음 (규칙, 스타일, DB 확인은 플러그인이 검사)",
   FAIL_NOTE: "모델이 실패 이유를 남기지 않음",
+  REPORT_NOTE: "모델이 요약을 남기지 않음 (계획, 최종 SQL, 검증 결과는 위에 있음)",
 
   knownInputs(session, note, given) {
     const asked = searched.get(session);

@@ -166,10 +166,11 @@ describe("verify", () => {
   });
 
 
-  test("verify with no arguments is judged by the plugin's checks", () => {
+  test("verify and report with no arguments are judged and written by the plugin", () => {
     completeStage(SID, { stage: "generate", sql: SQL });
     explain(SQL, { valid: true });
     expect(completeStage(SID, { stage: "verify" })).toContain("Verification passed");
+    expect(completeStage(SID, { stage: "report" })).toContain("Report written");
   });
 
   test("a continue key joined with || goes back to generate", () => {

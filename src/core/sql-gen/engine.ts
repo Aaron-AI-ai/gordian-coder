@@ -86,6 +86,8 @@ export interface SqlWorkflowSpec {
   FLAT_INPUTS?: boolean;
   /** Recorded for a pass reported without a note; a command without it refuses such a pass. */
   PASS_NOTE?: string;
+  /** Written as the report's summary when the model sends none; a command without it refuses such a report. */
+  REPORT_NOTE?: string;
   /** Recorded for a fail reported without a note, which then goes back to generate with what the plugin finds; a command without it refuses such a fail. */
   FAIL_NOTE?: string;
   /** Problems of the submitted SQL when the model reports a pass; any sends it back to generate. */
@@ -350,8 +352,9 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
       case "verify":
         return completeVerify(session, input);
       case "report": {
-        if (!input.note) return "Rejected: report needs a `note` with the summary.";
-        const file = writeReport(session, input.note);
+        const summary = input.note || spec.REPORT_NOTE;
+        if (!summary) return "Rejected: report needs a `note` with the summary.";
+        const file = writeReport(session, summary);
         const sql = session.sql ?? "";
         sessions.delete(sessionId);
         return `Report written: ${file}\nWorkflow closed. Tell the user the final SQL, the verification result and the report path.\n\n\`\`\`sql\n${sql}\n\`\`\``;
