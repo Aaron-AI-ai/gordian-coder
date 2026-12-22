@@ -33,7 +33,7 @@ export const statementKey = (statement: string): string =>
   withoutComments(statement).replace(/\s+/g, " ").replace(/\s*([(),=<>|])\s*/g, "$1").trim().replace(/;$/, "").trim();
 
 /** `text` without anything inside parentheses, so only the outermost query is left. */
-function outermost(text: string): string {
+export function outermost(text: string): string {
   let rest = text;
   for (let last = ""; rest !== last; ) {
     last = rest;

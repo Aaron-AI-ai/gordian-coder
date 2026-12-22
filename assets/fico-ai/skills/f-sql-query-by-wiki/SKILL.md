@@ -33,6 +33,7 @@ Before you submit the plan, read `docs/open-points.md` and go through the points
 3. `#{}` parameters only, never `${}`. No `SELECT *`, no DDL, no MyBatis tags.
 4. Only planned tables and fetched columns.
 5. One parameter, one meaning. A column that is searched with LIKE and is also part of the continue key takes two parameters (`#{initHirnkAcntNo}` for the LIKE, `#{hirnkAcntNo}` for the key). The plan lists both.
+6. A continue key on PostgreSQL is a row comparison, `(A, B) >= (#{a}, #{b})`, with the columns of `ORDER BY` in the same order. Never join the columns with `||`, even when the found SQL does.
 
 ## Style to copy
 
@@ -57,3 +58,5 @@ Read `docs/complex-query.md` when the request needs a join, aggregate, paging, h
 ## Verify
 
 `explain_sql` finds wrong tables, columns and syntax. It does not find a parameter of the wrong type (parameters are sent as NULL), a wrong condition or duplicated rows: check those yourself. It plans the statement without running it, so never tell the user that the SQL was executed.
+
+On `result` = "pass" the plugin checks the SQL itself: rules, style, the continue key, LEFT JOIN conditions in WHERE, comparisons with NULL and `NOT IN` over nullable columns. What it finds comes back to generate. An UPDATE or DELETE that leaves out part of the primary key is only told: pass it on to the user.

@@ -5,10 +5,11 @@
  */
 
 import { MCP_SERVER, SQL_BY_WIKI_SKILL_NAME } from "../pb-online/names";
-import { type Stage, WRITES, jsonBody } from "../pb-online/workflow";
-import { type Explained, type QueryType, type SqlSession, type SqlStageId, createSqlWorkflow } from "../sql-gen/engine";
+import { type Stage, WRITES, isFailedResource, jsonBody } from "../pb-online/workflow";
+import { type Explained, type QueryType, type SqlSession, type SqlStageId, type TableSchema, createSqlWorkflow } from "../sql-gen/engine";
 import { SEARCH_TOOL, searchWiki, sqlByKey, type SearchInput } from "../sql-wiki/search";
 import { checkStatements, statementKey, statementsOf, styleProblems } from "./check";
+import { logicProblems, partialKeyNotices } from "./logic";
 
 export { SQL_BY_WIKI_SKILL_NAME as SKILL_NAME, SEARCH_TOOL };
 
@@ -84,6 +85,18 @@ function explainedOf(output: string): Explained {
   return { state: body?.status === 400 ? "invalid" : "unavailable", error: String(body?.error ?? output).slice(0, 300) };
 }
 
+/** Table schemas the model fetched, by `db_id/table`; the checks need nullable columns and primary keys. */
+const schemas = new WeakMap<SqlSession, Map<string, TableSchema>>();
+const schemasOf = (session: SqlSession): TableSchema[] => {
+  const known = schemas.get(session);
+  return known ? (session.inputs?.tables ?? []).flatMap((t) => known.get(`${session.inputs!.db_id}/${t.toLowerCase()}`) ?? []) : [];
+};
+
+function schemasIn(output: string): TableSchema[] {
+  const tables = isFailedResource(output) ? undefined : jsonBody(output)?.tables_info;
+  return Array.isArray(tables) ? tables.filter((t) => typeof t?.table_name === "string" && Array.isArray(t.columns)).map((t) => ({ table_name: t.table_name, comment: t.comment, primary_key: t.primary_key ?? [], columns: t.columns })) : [];
+}
+
 const workflow = createSqlWorkflow({
   COMMAND_NAME,
   STAGE_TOOL,
@@ -98,6 +111,7 @@ const workflow = createSqlWorkflow({
     const sql = session.sql ?? "";
     return [
       ...checkStatements(sql, session.inputs?.tables ?? [], session.inputs?.query_types ?? QUERY_TYPES),
+      ...logicProblems(sql, session.inputs?.dbms, schemasOf(session)),
       ...styleProblems(sql, sqlByKey(session.cwd, followed(session)).map((r) => r.sql)),
       ...statementsOf(sql).flatMap((s) => {
         const answer = answerOf(session, s);
@@ -106,7 +120,13 @@ const workflow = createSqlWorkflow({
     ];
   },
 
-  noteTool(session, tool, output, args) {
+  noteTool(session, tool, output, args, metadata) {
+    const db = tool === "read_mcp_resource" ? /^fico:\/\/databases\/([^/]+)\/tables\//.exec(String(metadata.uri ?? ""))?.[1] : undefined;
+    if (db) {
+      const known = schemas.get(session) ?? new Map<string, TableSchema>();
+      for (const t of schemasIn(output)) known.set(`${db}/${t.table_name.toLowerCase()}`, t);
+      schemas.set(session, known);
+    }
     // The MCP client prefixes the server name.
     if (tool.endsWith(EXPLAIN_TOOL) && typeof args.sql === "string" && args.db_id === session.inputs?.db_id) session.explained.set(statementKey(args.sql), explainedOf(output));
   },
@@ -136,7 +156,13 @@ const workflow = createSqlWorkflow({
     return `Rejected: the database has not checked ${missing.length} statement(s). Call the ${MCP_SERVER} tool ${EXPLAIN_TOOL} with db_id "${session.inputs?.db_id}" and each of these unchanged, then submit verify again. If you have no such tool, submit verify again as it is.\n\n${missing.join("\n\n")}`;
   },
 
+  passedText(session) {
+    const notices = partialKeyNotices(session.sql ?? "", schemasOf(session));
+    return notices.length ? `Tell the user, it may be intended:\n${notices.map((n) => `- ${n}`).join("\n")}` : undefined;
+  },
+
   reportLines(session) {
+    const notices = partialKeyNotices(session.sql ?? "", schemasOf(session));
     const answers = statementsOf(session.sql ?? "").map((s) => answerOf(session, s)?.state ?? "none");
     const count = (state: string): number => answers.filter((a) => a === state).length;
     const unchecked = count("none") + count("unavailable");
@@ -145,6 +171,7 @@ const workflow = createSqlWorkflow({
       ...(followed(session).length ? followed(session).map((k) => `- 참고 SQL: ${k}`) : ["- 참고 SQL: 없음 (테이블 스키마만으로 작성)"]),
       `- DB 확인(EXPLAIN): 통과 ${count("valid")}, 오류 ${count("invalid")}, 확인 못 함 ${unchecked}${unchecked ? " (fico-mcp 버전이나 DB 연결 확인 필요)" : ""}`,
       "",
+      ...(notices.length ? ["## 확인할 점", ...notices.map((n) => `- ${n}`), ""] : []),
     ];
   },
 });
