@@ -159,16 +159,17 @@ const workflow = createSqlWorkflow({
       : undefined,
   PASS_NOTE: "모델이 점검 내용을 따로 남기지 않음 (규칙, 스타일, DB 확인은 플러그인이 검사)",
 
-  knownInputs(session, note) {
+  knownInputs(session, note, given) {
     const asked = searched.get(session);
     const found = [...(session.found ?? [])];
     // A plan names the SQL it follows by a shorter key (`ac-acnt-online/online/SelClntMapper/sel`).
-    const named = found.filter((k) => note.includes(k.split("/").slice(-2).join("/")));
+    const named = found.filter((k) => note.includes(k.split("/").at(-2)!));
     const types = asked?.types.size ? [...asked.types] : QUERY_TYPES.filter((t) => new RegExp(`\\b${t}\\b`, "i").test(note));
     return {
       ...(asked?.dbms ? { dbms: asked.dbms } : {}),
       query_types: types.length ? types : ["select"],
-      ...(named.length ? { references: named } : session.found && found.length === 0 ? { references: [NONE] } : {}),
+      // A call with no inputs at all and no found SQL named is written from the schema: seen live, such a model never adds them.
+      ...(named.length ? { references: named } : session.found && (found.length === 0 || !Object.keys(given ?? {}).length) ? { references: [NONE] } : {}),
     };
   },
 

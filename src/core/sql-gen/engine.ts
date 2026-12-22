@@ -94,7 +94,7 @@ export interface SqlWorkflowSpec {
   gateArgs?(tool: string, args: Record<string, unknown>): string | undefined;
   noteTool?(session: SqlSession, tool: string, output: string, args: Record<string, unknown>, metadata: Record<string, unknown>): void;
   /** Inputs the session already knows beyond the fetched schemas, for a plan call that left them out. */
-  knownInputs?(session: SqlSession, note: string): Partial<SqlPlanInputs>;
+  knownInputs?(session: SqlSession, note: string, given: Partial<SqlPlanInputs> | undefined): Partial<SqlPlanInputs>;
   /** Why this otherwise complete plan is refused. */
   planProblem?(session: SqlSession, inputs: SqlPlanInputs, note: string): string | undefined;
   /** Added to the generate guide when the plan is approved. */
@@ -226,7 +226,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     const db = dbs.length === 1 ? dbs[0]! : undefined;
     const known: Partial<SqlPlanInputs> = {
       ...(db ? { db_id: db, tables: [...session.fetched].map((f) => f.slice(db.length + 1)) } : {}),
-      ...spec.knownInputs?.(session, note),
+      ...spec.knownInputs?.(session, note, given),
     };
     const inputs = overlayInputs(given ?? {}, known as SqlPlanInputs) ?? {};
     const has = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== "");

@@ -91,6 +91,12 @@ describe("plan", () => {
     expect(out).toContain(`references=["${KEY}"]`);
   });
 
+  test("a plan call without inputs that names no found SQL is written from the schema", () => {
+    wiki();
+    find();
+    expect(completeStage(SID, { stage: "plan", note: NOTE })).toContain('references=["none"]');
+  });
+
   test("a plan must end with the open points as a table, with a row on blank and NULL", () => {
     find();
     for (const note of ["p", "p 확인할 기준: (1) 단건 보장", "p\n## 확인할 기준\n(1) 단건 보장"]) expect(plan(undefined, note)).toContain("## 확인할 기준` heading");
