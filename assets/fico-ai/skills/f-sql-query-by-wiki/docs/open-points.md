@@ -7,7 +7,7 @@ A request rarely says everything that decides the result. Go through the rows th
 - Nothing settles it, and another answer gives other rows or values: list it with your choice.
 - Another answer changes nothing here, or you can look it up yourself: leave it out.
 
-List at most 7, the ones that change the result most first. Never decide one silently. One row is always there: blank and NULL parameters and values.
+List at most 7, the ones that change the result most first. Never decide one silently.
 
 ## Reading
 

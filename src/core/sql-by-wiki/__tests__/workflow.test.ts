@@ -27,7 +27,7 @@ const wiki = () => {
   const scan = scanTarget(".", cwd, out);
   writeEntries(scan, planEntries(scan, out).entries, out);
 };
-const find = () => search(SID, cwd, { query: "주문", tables: ["od_tbt_ord"], dbms: "postgresql" });
+const find = () => search(SID, cwd, { query: "주문", tables: ["od_tbt_ord"], dbms: "postgresql", query_type: "select" });
 const NOTE = "p\n## 확인할 기준\n| 번호 | 기준 | 이 계획의 선택 | 다르게 하면 |\n|---|---|---|---|\n| 1 | 빈 값·NULL 계좌번호 | 행 없음 | 전체 조회 |";
 const plan = (references?: string[], note = NOTE) => completeStage(SID, { stage: "plan", note, inputs: { ...INPUTS, references } });
 const approve = () => {
@@ -97,10 +97,9 @@ describe("plan", () => {
     expect(completeStage(SID, { stage: "plan", note: NOTE })).toContain('references=["none"]');
   });
 
-  test("a plan must end with the open points as a table, with a row on blank and NULL", () => {
+  test("a plan must end with the open points as a table under its own heading", () => {
     find();
     for (const note of ["p", "p 확인할 기준: (1) 단건 보장", "p\n## 확인할 기준\n(1) 단건 보장"]) expect(plan(undefined, note)).toContain("## 확인할 기준` heading");
-    expect(plan(undefined, "p\n## 확인할 기준\n| 1 | 단건 | LIMIT 1 | 다건 |")).toContain("blank and NULL");
     expect(getSession(SID)!.plan).toBeUndefined();
     expect(plan()).toContain("Plan recorded");
   });
@@ -166,15 +165,11 @@ describe("verify", () => {
     expect(pass()).toContain("WHERE 1=1");
   });
 
-  test("a parameter the request did not name goes back to generate, when the request names its parameters", () => {
-    const sql = "SELECT ord_no FROM od_tbt_ord WHERE 1=1 AND acnt_no = #{acntNo} AND ord_no = #{ordNo}";
-    getSession(SID)!.request = "계좌별 주문 조회\n- 파라미터: #{acntNo}";
-    completeStage(SID, { stage: "generate", sql });
-    explain(sql, { valid: true });
-    expect(pass()).toContain("#{ordNo}");
-    getSession(SID)!.request = "계좌별 주문 조회";
-    completeStage(SID, { stage: "generate", sql });
-    expect(pass()).toContain("Verification passed");
+
+  test("verify with no arguments is judged by the plugin's checks", () => {
+    completeStage(SID, { stage: "generate", sql: SQL });
+    explain(SQL, { valid: true });
+    expect(completeStage(SID, { stage: "verify" })).toContain("Verification passed");
   });
 
   test("a continue key joined with || goes back to generate", () => {

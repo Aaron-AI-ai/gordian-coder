@@ -200,10 +200,10 @@ describe("generate and verify", () => {
     expect(getSession(SID)!.sql).toBe(GOOD_SQL);
   });
 
-  test("verify needs result and note", () => {
+  test("verify without result is a pass the plugin judges; a pass still needs a note here", () => {
     reachVerify();
-    expect(done({ stage: "verify", note: "x" })).toContain("result");
-    expect(done({ stage: "verify", result: "pass" })).toContain("note");
+    expect(done({ stage: "verify" })).toContain("note");
+    expect(done({ stage: "verify", note: "ok" })).toContain("Verification passed");
   });
 
   test("verify pass on good SQL moves to report", () => {

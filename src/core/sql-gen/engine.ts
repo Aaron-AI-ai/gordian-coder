@@ -299,8 +299,9 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     return file;
   }
 
-  function completeVerify(session: SqlSession, input: SqlStageInput): string {
-    if (!input.result) return `Rejected: verify needs \`result\` ("pass" or "fail").`;
+  function completeVerify(session: SqlSession, call: SqlStageInput): string {
+    // Seen live: a model sends verify with no arguments at all, again and again. A pass is judged by the plugin's own checks anyway.
+    const input: SqlStageInput = call.result ? call : { ...call, result: "pass" };
     const note = input.note || (input.result === "pass" ? spec.PASS_NOTE : spec.FAIL_NOTE);
     if (!note) return "Rejected: verify needs a `note` with the findings per rule.";
     if (input.result === "pass") {

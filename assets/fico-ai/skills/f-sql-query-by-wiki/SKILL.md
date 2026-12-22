@@ -24,7 +24,7 @@ A wiki description is written by a model and can be wrong. The SQL itself and `x
 
 ## Ask what changes the result
 
-Before you submit the plan, read `docs/open-points.md` and go through the points that fit the query: continue key, `%`, empty parameters, undefined code values, similar columns, missing or duplicate joined rows, and for a change the affected rows, blank values and history columns. The plan ends with `## 확인할 기준` on its own line and a table under it: each point the request leaves open, your choice, and what differs otherwise. It always has a row on blank and NULL. Use only the parameter names the user gave, when the request names them. The user settles them with the approval. Never decide one silently.
+Before you submit the plan, read `docs/open-points.md` and go through the points that fit the query: continue key, `%`, empty parameters, undefined code values, similar columns, missing or duplicate joined rows, and for a change the affected rows, blank values and history columns. The plan ends with `## 확인할 기준` on its own line and a table under it: each point the request leaves open, your choice, and what differs otherwise. The user settles them with the approval. Never decide one silently.
 
 ## Rules that win over the found SQL
 

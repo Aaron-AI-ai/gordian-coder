@@ -111,12 +111,6 @@ export function openPoints(note: string): string | undefined {
   return next < 0 ? rest : rest.slice(0, next);
 }
 
-/** `#{name}` of the SQL that the request, which names its parameters, does not have. */
-export function unknownParams(sql: string, request: string): string[] {
-  const names = (text: string): string[] => [...text.matchAll(/#\{\s*(\w+)/g)].map((m) => m[1]!);
-  const given = new Set(names(request));
-  return given.size ? [...new Set(names(sql).filter((n) => !given.has(n)))] : [];
-}
 
 const workflow = createSqlWorkflow({
   COMMAND_NAME,
@@ -140,10 +134,9 @@ const workflow = createSqlWorkflow({
     const found = [...(session.found ?? [])];
     // A plan names the SQL it follows by a shorter key (`ac-acnt-online/online/SelClntMapper/sel`).
     const named = found.filter((k) => note.includes(k.split("/").at(-2)!));
-    const types = asked?.types.size ? [...asked.types] : QUERY_TYPES.filter((t) => new RegExp(`\\b${t}\\b`, "i").test(note));
     return {
       ...(asked?.dbms ? { dbms: asked.dbms } : {}),
-      query_types: types.length ? types : ["select"],
+      ...(asked?.types.size ? { query_types: [...asked.types] } : {}),
       // A call with no inputs at all and no found SQL named is written from the schema: seen live, such a model never adds them.
       ...(named.length ? { references: named } : session.found && (found.length === 0 || !Object.keys(given ?? {}).length) ? { references: [NONE] } : {}),
     };
@@ -151,9 +144,7 @@ const workflow = createSqlWorkflow({
 
   check(session) {
     const sql = session.sql ?? "";
-    const invented = unknownParams(sql, session.request);
     return [
-      ...(invented.length ? [`Parameters the request does not have: ${invented.map((n) => `#{${n}}`).join(", ")}. Use only the parameters the user gave.`] : []),
       ...checkStatements(sql, session.inputs?.tables ?? [], session.inputs?.query_types ?? QUERY_TYPES),
       ...logicProblems(sql, session.inputs?.dbms, schemasOf(session)),
       ...styleProblems(sql, sqlByKey(session.cwd, followed(session)).map((r) => r.sql)),
@@ -183,7 +174,6 @@ const workflow = createSqlWorkflow({
     if (unknown.length > 0) return `Rejected: ${unknown.join(", ")} did not come from ${SEARCH_TOOL}. Use the keys it returned, or ["${NONE}"].`;
     const open = openPoints(note);
     if (open === undefined || !/^\s*\|.*\|\s*$/m.test(open) && !/없음/.test(open)) return `Rejected: the plan does not say what the request leaves open. Read the skill's \`docs/open-points.md\`, end your reply and \`note\` with a \`${OPEN_POINTS}\` heading on its own line and the table under it (번호, 기준, 이 계획의 선택, 다르게 하면; "없음" when nothing is open), and submit the whole plan again.`;
-    if (!/NULL|빈 ?값|공백/i.test(open)) return `Rejected: \`${OPEN_POINTS}\` has no row on blank and NULL. Add one: what a blank or NULL parameter does, and what a missing value comes back as. Show it in your reply and submit the whole plan again.`;
     return undefined;
   },
 
