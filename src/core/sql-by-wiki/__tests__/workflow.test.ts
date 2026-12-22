@@ -28,7 +28,8 @@ const wiki = () => {
   writeEntries(scan, planEntries(scan, out).entries, out);
 };
 const find = () => search(SID, cwd, { query: "주문", tables: ["od_tbt_ord"], dbms: "postgresql" });
-const plan = (references?: string[]) => completeStage(SID, { stage: "plan", note: "p\n## 확인할 기준\n없음", inputs: { ...INPUTS, references } });
+const NOTE = "p\n## 확인할 기준\n| 번호 | 기준 | 이 계획의 선택 | 다르게 하면 |\n|---|---|---|---|\n| 1 | 빈 값·NULL 계좌번호 | 행 없음 | 전체 조회 |";
+const plan = (references?: string[], note = NOTE) => completeStage(SID, { stage: "plan", note, inputs: { ...INPUTS, references } });
 const approve = () => {
   noteUserMessage(SID, Date.now() + 1);
   return completeStage(SID, { stage: "plan", user_approved: true });
@@ -81,16 +82,30 @@ describe("plan", () => {
     expect(report()).toContain("참고 SQL: 없음");
   });
 
-  test("a plan without inputs is shown the argument, filled with what was fetched", () => {
+  test("a plan call without inputs takes them from the session: fetched schema, search, plan text", () => {
+    wiki();
     find();
-    expect(completeStage(SID, { stage: "plan", note: "p" })).toContain('"db_id":"pg","dbms":"oracle | postgresql","tables":["od_tbt_ord"]');
+    const out = completeStage(SID, { stage: "plan", note: `${NOTE}\n따르는 SQL: online/OrderMapper/selectOrder` });
+    expect(out).toContain("Plan recorded");
+    expect(getSession(SID)!.inputs).toEqual({ ...INPUTS, references: [KEY] });
+    expect(out).toContain(`references=["${KEY}"]`);
   });
 
-  test("a plan must say what the request leaves open", () => {
+  test("a plan must end with the open points as a table, with a row on blank and NULL", () => {
     find();
-    expect(completeStage(SID, { stage: "plan", note: "p", inputs: INPUTS })).toContain("## 확인할 기준");
+    for (const note of ["p", "p 확인할 기준: (1) 단건 보장", "p\n## 확인할 기준\n(1) 단건 보장"]) expect(plan(undefined, note)).toContain("## 확인할 기준` heading");
+    expect(plan(undefined, "p\n## 확인할 기준\n| 1 | 단건 | LIMIT 1 | 다건 |")).toContain("blank and NULL");
     expect(getSession(SID)!.plan).toBeUndefined();
     expect(plan()).toContain("Plan recorded");
+  });
+
+  test("a code value nothing gives is refused; a sample row, the request or the open points give it", () => {
+    find();
+    const schema = { tables_info: [{ table_name: "od_tbt_ord", primary_key: ["ord_no"], columns: [{ name: "ord_stat_code", type: "CHAR(2)", nullable: false }], sample_rows: [{ ord_stat_code: "03" }] }] };
+    noteToolResult(SID, "read_mcp_resource", { server: "fico-mcp", uri: "fico://databases/pg/tables/od_tbt_ord/info" }, JSON.stringify(schema));
+    expect(plan(undefined, `조건: ORD_STAT_CODE IN ('03', '99')\n${NOTE}`)).toContain("ORD_STAT_CODE = '99'");
+    expect(plan(undefined, `조건: A.ORD_STAT_CODE = '03'\n${NOTE}`)).toContain("Plan recorded");
+    expect(plan(undefined, `조건: ORD_STAT_CODE <> '99'\n${NOTE}\n| 2 | 상태코드 | '99' 제외로 추정 | 다른 값 |`)).toContain("Plan recorded");
   });
 
   test('"none" is a valid answer when nothing found is similar', () => {
@@ -146,6 +161,17 @@ describe("verify", () => {
     completeStage(SID, { stage: "generate", sql });
     explain(sql, { valid: true });
     expect(pass()).toContain("WHERE 1=1");
+  });
+
+  test("a parameter the request did not name goes back to generate, when the request names its parameters", () => {
+    const sql = "SELECT ord_no FROM od_tbt_ord WHERE 1=1 AND acnt_no = #{acntNo} AND ord_no = #{ordNo}";
+    getSession(SID)!.request = "계좌별 주문 조회\n- 파라미터: #{acntNo}";
+    completeStage(SID, { stage: "generate", sql });
+    explain(sql, { valid: true });
+    expect(pass()).toContain("#{ordNo}");
+    getSession(SID)!.request = "계좌별 주문 조회";
+    completeStage(SID, { stage: "generate", sql });
+    expect(pass()).toContain("Verification passed");
   });
 
   test("a continue key joined with || goes back to generate", () => {

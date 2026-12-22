@@ -30,18 +30,28 @@ export function planInputs(args: Record<string, unknown>): Record<string, unknow
   return found.length ? Object.fromEntries(found) : undefined;
 }
 
-/**
- * The plan the model wrote in this turn's reply. Seen live: a model shows a long plan and then
- * submits it without the note, again and again, instead of writing it a second time.
- */
-export async function planInReply(client: PluginInput["client"], sessionID: string): Promise<string | undefined> {
+/** The model's reply texts of the session, oldest first. */
+async function replies(client: PluginInput["client"], sessionID: string): Promise<string[]> {
   try {
     const messages = (await client.session.messages({ path: { id: sessionID } })).data ?? [];
-    const turn = messages.slice(messages.findLastIndex((m) => m.info.role === "user") + 1);
-    return turn.flatMap((m) => m.parts.flatMap((p) => (p.type === "text" && p.text.includes(wf.OPEN_POINTS) ? [p.text] : []))).at(-1);
+    return messages.filter((m) => m.info.role === "assistant").flatMap((m) => m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])));
   } catch {
-    return undefined;
+    return [];
   }
+}
+
+/**
+ * The last plan the model wrote in a reply. Seen live: a model shows a long plan and then submits
+ * it without the note, again and again, even after the user approved it in the next turn.
+ */
+export async function planInReply(client: PluginInput["client"], sessionID: string): Promise<string | undefined> {
+  return (await replies(client, sessionID)).filter((t) => t.includes(wf.OPEN_POINTS)).at(-1);
+}
+
+/** The SQL blocks of the model's last reply that has any. Seen live: a model shows the SQL and calls generate without it. */
+export async function sqlInReply(client: PluginInput["client"], sessionID: string): Promise<string | undefined> {
+  const blocks = (await replies(client, sessionID)).map((t) => [...t.matchAll(/```sql\s*\n([\s\S]*?)```/gi)].map((m) => m[1]!.trim().replace(/;\s*$/, "")).filter(Boolean)).filter((b) => b.length);
+  return blocks.at(-1)?.join(";\n\n");
 }
 
 export function createSqlByWikiModule(input: PluginInput): OpenCodeModule {
@@ -82,7 +92,8 @@ export function createSqlByWikiModule(input: PluginInput): OpenCodeModule {
           const session = wf.getSession(ctx.sessionID);
           const unsubmitted = args.stage === "plan" && !args.note && session?.stage === "plan" && !session.plan;
           const note = unsubmitted ? await planInReply(input.client, ctx.sessionID) : args.note;
-          const result = wf.completeStage(ctx.sessionID, { ...args, note, inputs: planInputs(args) } as SqlStageInput);
+          const sql = args.stage === "generate" && !args.sql?.trim() && session?.stage === "generate" ? await sqlInReply(input.client, ctx.sessionID) : args.sql;
+          const result = wf.completeStage(ctx.sessionID, { ...args, note, sql, inputs: planInputs(args) } as SqlStageInput);
           stopIfLooping(ctx.sessionID);
           return result;
         },

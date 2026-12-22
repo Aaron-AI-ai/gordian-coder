@@ -17,14 +17,14 @@ The plugin enforces four stages and names the next one in every stage result.
 | Table and column names, types, primary key | the schema from fico-mcp (`columns`, `primary_key`, `foreign_keys`) |
 | Korean column names | the schema's `comment`; when it is empty, the comments in the found SQL |
 | Join keys | the schema's `foreign_keys`, else a join in the found SQL, else equal primary-key columns. Say in the plan which one it was |
-| Code values (`'00'`, `'03'`) and their meaning | the found SQL and its comments. If neither shows the meaning, ask the user |
+| Code values (`'00'`, `'03'`) and their meaning | the request, the found SQL and its comments, the column comment, the sample rows of the schema. If none shows the value, ask the user |
 | Layout, aliases, comments, CHAR handling, paging | the found SQL |
 
 A wiki description is written by a model and can be wrong. The SQL itself and `xml_title` win.
 
 ## Ask what changes the result
 
-Before you submit the plan, read `docs/open-points.md` and go through the points that fit the query: continue key, `%`, empty parameters, undefined code values, similar columns, missing or duplicate joined rows, and for a change the affected rows, blank values and history columns. The plan ends with `## 확인할 기준`: each point the request leaves open, your choice, and what differs otherwise. The user settles them with the approval. Never decide one silently.
+Before you submit the plan, read `docs/open-points.md` and go through the points that fit the query: continue key, `%`, empty parameters, undefined code values, similar columns, missing or duplicate joined rows, and for a change the affected rows, blank values and history columns. The plan ends with `## 확인할 기준` on its own line and a table under it: each point the request leaves open, your choice, and what differs otherwise. It always has a row on blank and NULL. Use only the parameter names the user gave, when the request names them. The user settles them with the approval. Never decide one silently.
 
 ## Rules that win over the found SQL
 

@@ -7,7 +7,20 @@ A request rarely says everything that decides the result. Go through the rows th
 - Nothing settles it, and another answer gives other rows or values: list it with your choice.
 - Another answer changes nothing here, or you can look it up yourself: leave it out.
 
-List at most 7, the ones that change the result most first. Never decide one silently.
+List at most 7, the ones that change the result most first. Never decide one silently. One row is always there: blank and NULL (below).
+
+## Blank and NULL (always a row)
+
+This project often turns blank and NULL into `' '`, so its SQL matches and returns blank keys:
+
+- a key parameter: `COL = COALESCE(NULLIF(RTRIM(#{p}), ''), ' '::CHAR(n))`, so a blank or NULL parameter finds the rows whose key is blank, instead of no row;
+- an output column, often from a LEFT JOIN: `COALESCE(NULLIF(B.NM, ''), ' '::CHAR(n))`, so a missing name comes back as `' '`, not NULL; a count or an amount as 0.
+
+Follow the found SQL when it does one of these. Otherwise say per key parameter and per output column that can be missing what your plan does, and what differs otherwise.
+
+## Code values
+
+Every code value the plan compares with (`'03'`, `'0'`, `'Y'`) comes from the request, the found SQL, the column comment or the sample rows of the schema. Look at the sample rows before writing one: a flag stored as `'0'`/`'1'` is not `'N'`/`'Y'`. The plugin refuses a plan with a code value none of these gives, unless the value is in the open points as your guess.
 
 ## Reading
 
@@ -16,7 +29,7 @@ List at most 7, the ones that change the result most first. Never decide one sil
 | Continue key (연속키) | Is it the last row already read (`>`) or the first row to read next (`>=`)? The wrong one loses or repeats a row. What is sent on the first call: blank, `'0'`, NULL? A key column that also has a search condition needs its own parameter for each. |
 | Page size | How many rows, or no limit? One more row to know that there is a next page? |
 | LIKE | Does the caller send the `%`, or does the SQL add it? Front match, or anywhere? |
-| Empty parameter | Blank or NULL: no condition (all rows), or no row? |
+| Empty parameter | Blank or NULL: no condition (all rows), no row, or the rows whose key is blank (`' '`)? |
 | Code or type parameter (조회구분) | What does each value do, and what happens on a value nobody defined: no row, or like the default? |
 | Range | Are both ends included? A date against a timestamp column: is the end day included to its last moment? |
 | Rows left out on purpose | The found SQL leaves out closed, cancelled, destroyed or deleted rows (폐쇄, 해지, 파기, 삭제) and the request does not mention them: leave them out too? |

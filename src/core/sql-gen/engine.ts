@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { localFileStamp } from "../time";
 import { MCP_SERVER } from "../pb-online/names";
-import { SessionStore, awaitingReply, noteReply, takeAbort, planStage } from "../plan-gate";
+import { SessionStore, awaitingReply, noteReply, takeAbort, planStage, overlayInputs } from "../plan-gate";
 import { type Stage, isFailedResource, normalizeUri } from "../pb-online/workflow";
 
 export const MAX_REWORK = 3;
@@ -32,6 +32,8 @@ export interface TableSchema {
   comment?: string | null;
   primary_key: string[];
   columns: Array<{ name: string; type: string; nullable: boolean; comment?: string | null }>;
+  /** A few rows of the table as text, when fico-mcp could read them. */
+  sample_rows?: Array<Record<string, string | null>> | null;
 }
 
 export interface SqlPlanInputs {
@@ -91,6 +93,8 @@ export interface SqlWorkflowSpec {
   /** A reason to refuse this tool call, judged by its arguments. */
   gateArgs?(tool: string, args: Record<string, unknown>): string | undefined;
   noteTool?(session: SqlSession, tool: string, output: string, args: Record<string, unknown>, metadata: Record<string, unknown>): void;
+  /** Inputs the session already knows beyond the fetched schemas, for a plan call that left them out. */
+  knownInputs?(session: SqlSession, note: string): Partial<SqlPlanInputs>;
   /** Why this otherwise complete plan is refused. */
   planProblem?(session: SqlSession, inputs: SqlPlanInputs, note: string): string | undefined;
   /** Added to the generate guide when the plan is approved. */
@@ -213,7 +217,26 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     return a.db_id?.trim() === b?.db_id && a.dbms === b?.dbms && list(a.tables) === list(b?.tables) && list(a.query_types) === list(b?.query_types) && list(a.references) === list(b?.references);
   }
 
-  function submitPlan(session: SqlSession, input: SqlStageInput): string {
+  /**
+   * The call's inputs, with what it left out taken from the session. Seen live: a model writes the
+   * plan in its reply and calls the stage with no inputs at all, again and again, whatever it is told.
+   */
+  function withKnown(session: SqlSession, given: Partial<SqlPlanInputs> | undefined, note: string): { inputs: Partial<SqlPlanInputs>; filled: Array<keyof SqlPlanInputs> } {
+    const dbs = [...new Set([...session.fetched].map((f) => f.slice(0, f.indexOf("/"))))];
+    const db = dbs.length === 1 ? dbs[0]! : undefined;
+    const known: Partial<SqlPlanInputs> = {
+      ...(db ? { db_id: db, tables: [...session.fetched].map((f) => f.slice(db.length + 1)) } : {}),
+      ...spec.knownInputs?.(session, note),
+    };
+    const inputs = overlayInputs(given ?? {}, known as SqlPlanInputs) ?? {};
+    const has = (v: unknown): boolean => (Array.isArray(v) ? v.length > 0 : v !== undefined && v !== null && v !== "");
+    const filled = (Object.keys(known) as Array<keyof SqlPlanInputs>).filter((k) => !has(given?.[k]) && has(known[k]));
+    return { inputs, filled };
+  }
+
+  function submitPlan(session: SqlSession, call: SqlStageInput): string {
+    const { inputs: given, filled } = withKnown(session, call.inputs, call.note ?? "");
+    const input = { ...call, inputs: given };
     const missing = missingInputs(input.inputs);
     if (missing.length > 0) {
       const fields = missing.map((field) => `- ${field}: ${required[field]}`).join("\n");
@@ -234,7 +257,8 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     session.planAt = Date.now();
     session.userRepliedAt = undefined;
     session.awaitingCalls = 0;
-    return "Plan recorded. Show it to the user and END YOUR TURN; do not continue until they reply.";
+    const taken = filled.length ? ` Taken from this session because the call left them out: ${filled.map((k) => `${k}=${JSON.stringify(inputs[k])}`).join(", ")}.` : "";
+    return `Plan recorded.${taken} Show it to the user and END YOUR TURN; do not continue until they reply.`;
   }
 
   function advance(session: SqlSession, to: SqlStageId, lead: string): string {
@@ -317,7 +341,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
         });
       }
       case "generate":
-        if (!input.sql?.trim()) return "Rejected: generate needs the SQL in `sql`.";
+        if (!input.sql?.trim()) return `Rejected: the call has no \`sql\` argument. SQL shown only in your reply is not submitted. Call ${STAGE_TOOL} again with stage "generate" and \`sql\` = every statement as plain text, separated by \`;\`.`;
         session.sql = input.sql.trim();
         session.explainRefusals = 0;
         return advance(session, "verify", "SQL recorded.");

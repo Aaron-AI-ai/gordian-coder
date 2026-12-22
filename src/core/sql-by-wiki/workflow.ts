@@ -6,7 +6,7 @@
 
 import { MCP_SERVER, SQL_BY_WIKI_SKILL_NAME } from "../pb-online/names";
 import { type Stage, WRITES, isFailedResource, jsonBody } from "../pb-online/workflow";
-import { type Explained, type QueryType, type SqlSession, type SqlStageId, type TableSchema, createSqlWorkflow } from "../sql-gen/engine";
+import { type Explained, type QueryType, type SqlPlanInputs, type SqlSession, type SqlStageId, type TableSchema, createSqlWorkflow } from "../sql-gen/engine";
 import { SEARCH_TOOL, searchWiki, sqlByKey, type SearchInput } from "../sql-wiki/search";
 import { checkStatements, statementKey, statementsOf, styleProblems } from "./check";
 import { logicProblems, partialKeyNotices } from "./logic";
@@ -94,7 +94,53 @@ const schemasOf = (session: SqlSession): TableSchema[] => {
 
 function schemasIn(output: string): TableSchema[] {
   const tables = isFailedResource(output) ? undefined : jsonBody(output)?.tables_info;
-  return Array.isArray(tables) ? tables.filter((t) => typeof t?.table_name === "string" && Array.isArray(t.columns)).map((t) => ({ table_name: t.table_name, comment: t.comment, primary_key: t.primary_key ?? [], columns: t.columns })) : [];
+  return Array.isArray(tables)
+    ? tables.filter((t) => typeof t?.table_name === "string" && Array.isArray(t.columns)).map((t) => ({ table_name: t.table_name, comment: t.comment, primary_key: t.primary_key ?? [], columns: t.columns, sample_rows: t.sample_rows }))
+    : [];
+}
+
+/** What the searches of a session asked for: a plan call without inputs takes them from here. */
+const searched = new WeakMap<SqlSession, { dbms?: SqlPlanInputs["dbms"]; types: Set<QueryType> }>();
+
+/** The `## 확인할 기준` section of a plan, up to the next heading; undefined when it is not a heading of its own. */
+export function openPoints(note: string): string | undefined {
+  const at = note.search(/^#{1,6}\s*확인할 기준\s*$/m);
+  if (at < 0) return undefined;
+  const rest = note.slice(at).split("\n").slice(1).join("\n");
+  const next = rest.search(/^#{1,6}\s/m);
+  return next < 0 ? rest : rest.slice(0, next);
+}
+
+const CODE_COLUMN = /(CODE|_CD|_YN|_TP|DVSN|CLSS|_GB)$/i;
+
+/**
+ * Code values the plan compares with, that nothing it read gives: not the request, the found SQL,
+ * the column comment, the sample rows, nor the plan's own open points. Seen in the evaluation: a model
+ * writes `'N'` for a flag stored as `'0'`, and the query returns nothing.
+ */
+export function unsourcedCodes(note: string, request: string, schemas: TableSchema[], foundSql: string[]): string[] {
+  const body = note.replace(openPoints(note) ?? "\u0000", "");
+  const sources = [request, openPoints(note) ?? "", ...foundSql].join("\n");
+  const columns = new Map(schemas.flatMap((t) => t.columns.map((c) => [c.name.toUpperCase(), { c, rows: t.sample_rows ?? [] }] as const)));
+  const out: string[] = [];
+  for (const m of body.matchAll(/\b(?:\w+\.)?(\w+)\s*(?:=|<>|!=|(?:NOT\s+)?IN\s*\()\s*((?:'[^']*'\s*,?\s*)+)/gi)) {
+    const name = m[1]!.toUpperCase();
+    const col = columns.get(name);
+    if (!col || !CODE_COLUMN.test(name)) continue;
+    const seen = new Set(col.rows.map((r) => String(Object.entries(r).find(([k]) => k.toUpperCase() === name)?.[1] ?? "").trim()));
+    for (const v of [...m[2]!.matchAll(/'([^']*)'/g)].map((x) => x[1]!.trim())) {
+      if (!v || seen.has(v) || (col.c.comment ?? "").includes(v) || sources.includes(`'${v}'`) || new RegExp(`(^|[^\\w])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^\\w]|$)`).test(request)) continue;
+      out.push(`${name} = '${v}'`);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** `#{name}` of the SQL that the request, which names its parameters, does not have. */
+export function unknownParams(sql: string, request: string): string[] {
+  const names = (text: string): string[] => [...text.matchAll(/#\{\s*(\w+)/g)].map((m) => m[1]!);
+  const given = new Set(names(request));
+  return given.size ? [...new Set(names(sql).filter((n) => !given.has(n)))] : [];
 }
 
 const workflow = createSqlWorkflow({
@@ -113,9 +159,24 @@ const workflow = createSqlWorkflow({
       : undefined,
   PASS_NOTE: "모델이 점검 내용을 따로 남기지 않음 (규칙, 스타일, DB 확인은 플러그인이 검사)",
 
+  knownInputs(session, note) {
+    const asked = searched.get(session);
+    const found = [...(session.found ?? [])];
+    // A plan names the SQL it follows by a shorter key (`ac-acnt-online/online/SelClntMapper/sel`).
+    const named = found.filter((k) => note.includes(k.split("/").slice(-2).join("/")));
+    const types = asked?.types.size ? [...asked.types] : QUERY_TYPES.filter((t) => new RegExp(`\\b${t}\\b`, "i").test(note));
+    return {
+      ...(asked?.dbms ? { dbms: asked.dbms } : {}),
+      query_types: types.length ? types : ["select"],
+      ...(named.length ? { references: named } : session.found && found.length === 0 ? { references: [NONE] } : {}),
+    };
+  },
+
   check(session) {
     const sql = session.sql ?? "";
+    const invented = unknownParams(sql, session.request);
     return [
+      ...(invented.length ? [`Parameters the request does not have: ${invented.map((n) => `#{${n}}`).join(", ")}. Use only the parameters the user gave.`] : []),
       ...checkStatements(sql, session.inputs?.tables ?? [], session.inputs?.query_types ?? QUERY_TYPES),
       ...logicProblems(sql, session.inputs?.dbms, schemasOf(session)),
       ...styleProblems(sql, sqlByKey(session.cwd, followed(session)).map((r) => r.sql)),
@@ -143,7 +204,13 @@ const workflow = createSqlWorkflow({
     if (session.found.size > 0 && given.length === 0) return `Rejected: \`references\` is missing. Name the found SQL the plan follows, or ["${NONE}"] when none is similar:\n${[...session.found].map((k) => `- ${k}`).join("\n")}`;
     const unknown = given.filter((k) => k !== NONE && !session.found!.has(k));
     if (unknown.length > 0) return `Rejected: ${unknown.join(", ")} did not come from ${SEARCH_TOOL}. Use the keys it returned, or ["${NONE}"].`;
-    if (!note.includes(OPEN_POINTS.slice(3))) return `Rejected: the plan does not say what the request leaves open. Read the skill's \`docs/open-points.md\`, add a \`${OPEN_POINTS}\` section to your reply and to \`note\` (each point, your choice, what differs otherwise; "없음" when nothing is open), and submit the whole plan again.`;
+    const open = openPoints(note);
+    if (open === undefined || !/^\s*\|.*\|\s*$/m.test(open) && !/없음/.test(open)) return `Rejected: the plan does not say what the request leaves open. Read the skill's \`docs/open-points.md\`, end your reply and \`note\` with a \`${OPEN_POINTS}\` heading on its own line and the table under it (번호, 기준, 이 계획의 선택, 다르게 하면; "없음" when nothing is open), and submit the whole plan again.`;
+    if (!/NULL|빈 ?값|공백/i.test(open)) return `Rejected: \`${OPEN_POINTS}\` has no row on blank and NULL. Add one (docs/open-points.md, "Blank and NULL"): what a blank or NULL parameter does, and whether a missing value comes back as NULL, ' ' or 0. Show it in your reply and submit the whole plan again.`;
+    const tables = new Set(inputs.tables.map((t) => t.toLowerCase()));
+    const known = [...(schemas.get(session)?.entries() ?? [])].filter(([k]) => k.startsWith(`${inputs.db_id}/`) && tables.has(k.slice(inputs.db_id.length + 1))).map(([, t]) => t);
+    const codes = unsourcedCodes(note, session.request, known, sqlByKey(session.cwd, [...session.found]).map((r) => r.sql));
+    if (codes.length) return `Rejected: nothing you read gives these code values: ${codes.join(", ")}. Not the request, the found SQL, the column comment nor the sample rows. Look at the sample rows of the schema again. If the value stays unknown, ask the user and END YOUR TURN, or list it in \`${OPEN_POINTS}\` as your guess. Then submit the whole plan again.`;
     return undefined;
   },
 
@@ -189,7 +256,12 @@ export function search(sessionId: string, cwd: string, input: SearchInput): stri
   if (!input.dbms) return "Rejected: `dbms` is missing. Read `fico://databases` and search with the dbms (oracle or postgresql) of the database you write for.";
   const { text, keys } = searchWiki(cwd, input);
   const session = getSession(sessionId);
-  if (session) session.found = new Set([...(session.found ?? []), ...keys]);
+  if (session) {
+    session.found = new Set([...(session.found ?? []), ...keys]);
+    const asked = searched.get(session) ?? { types: new Set<QueryType>() };
+    if (input.query_type) asked.types.add(input.query_type as QueryType);
+    searched.set(session, { ...asked, dbms: input.dbms as SqlPlanInputs["dbms"] });
+  }
   return text;
 }
 
