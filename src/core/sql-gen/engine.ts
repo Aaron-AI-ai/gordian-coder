@@ -88,6 +88,8 @@ export interface SqlWorkflowSpec {
   PASS_NOTE?: string;
   /** Problems of the submitted SQL when the model reports a pass; any sends it back to generate. */
   check(session: SqlSession): string[];
+  /** A reason to refuse this tool call, judged by its arguments. */
+  gateArgs?(tool: string, args: Record<string, unknown>): string | undefined;
   noteTool?(session: SqlSession, tool: string, output: string, args: Record<string, unknown>, metadata: Record<string, unknown>): void;
   /** Why this otherwise complete plan is refused. */
   planProblem?(session: SqlSession, inputs: SqlPlanInputs, note: string): string | undefined;
@@ -150,7 +152,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     return lines.join("\n");
   }
 
-  function gateTool(sessionId: string, tool: string, _args: Record<string, unknown>): string | null {
+  function gateTool(sessionId: string, tool: string, args: Record<string, unknown>): string | null {
     const session = sessions.get(sessionId);
     if (!session) return null;
     if (tool !== STAGE_TOOL && awaitingReply(session)) {
@@ -160,7 +162,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     if (spec.STAGES[session.stage].blocked.includes(tool)) {
       return `${COMMAND_NAME}: ${tool} is not allowed in the ${session.stage} stage.\n\n${renderStageGuide(session.stage)}`;
     }
-    return null;
+    return spec.gateArgs?.(tool, args) ?? null;
   }
 
   function noteToolResult(

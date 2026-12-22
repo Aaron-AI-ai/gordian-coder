@@ -105,6 +105,12 @@ const workflow = createSqlWorkflow({
   QUERY_TYPES,
   STAGES,
   FLAT_INPUTS: true,
+
+  // ponytail: matches the path in the arguments only; a project-wide grep can still print report lines.
+  gateArgs: (_tool, args) =>
+    /\.fico[\\/]+report\b/.test(JSON.stringify(args))
+      ? `${COMMAND_NAME}: do not read .fico/report. An earlier report answers another request, with criteria the user may never have confirmed. Follow only the SQL wiki (${SEARCH_TOOL}) and the schema.`
+      : undefined,
   PASS_NOTE: "모델이 점검 내용을 따로 남기지 않음 (규칙, 스타일, DB 확인은 플러그인이 검사)",
 
   check(session) {

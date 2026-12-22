@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { planEntries, writeEntries } from "../../sql-wiki/docs";
 import { scanTarget } from "../../sql-wiki/scan";
 import { project } from "../../sql-wiki/__tests__/fixtures";
-import { REPORT_DIR, completeStage, endSession, getSession, noteToolResult, noteUserMessage, search, startSession } from "../workflow";
+import { REPORT_DIR, completeStage, endSession, gateTool, getSession, noteToolResult, noteUserMessage, search, startSession } from "../workflow";
 
 const SID = "by-wiki";
 const KEY = "shop/shop-online/postgres/online/OrderMapper/selectOrder";
@@ -55,6 +55,15 @@ describe("plan", () => {
   test("a search without a query is refused and does not count", () => {
     expect(search(SID, cwd, {} as never)).toStartWith("Rejected");
     expect(plan()).toContain("search the SQL wiki first");
+  });
+
+  test("earlier reports are not read: they answer other requests", () => {
+    for (const [tool, args] of [
+      ["read", { filePath: `${cwd}/.fico/report/f-sql-query-by-wiki/report-1/report.md` }],
+      ["grep", { pattern: "CNC_CNT", path: ".fico/report" }],
+      ["glob", { pattern: "**/*.md", path: `${cwd}\\.fico\\report` }],
+    ] as const) expect(gateTool(SID, tool, args)).toContain("earlier report");
+    expect(gateTool(SID, "read", { filePath: `${cwd}/.fico/kb/sqls/index.md` })).toBeNull();
   });
 
   test("a search without the database is refused and does not count", () => {
