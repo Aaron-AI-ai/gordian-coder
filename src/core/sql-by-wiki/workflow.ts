@@ -208,7 +208,7 @@ const workflow = createSqlWorkflow({
     if (unknown.length > 0) return `Rejected: ${unknown.join(", ")} did not come from ${SEARCH_TOOL}. Use the keys it returned, or ["${NONE}"].`;
     const open = openPoints(note);
     if (open === undefined || !/^\s*\|.*\|\s*$/m.test(open) && !/없음/.test(open)) return `Rejected: the plan does not say what the request leaves open. Read the skill's \`docs/open-points.md\`, end your reply and \`note\` with a \`${OPEN_POINTS}\` heading on its own line and the table under it (번호, 기준, 이 계획의 선택, 다르게 하면; "없음" when nothing is open), and submit the whole plan again.`;
-    if (!/NULL|빈 ?값|공백/i.test(open)) return `Rejected: \`${OPEN_POINTS}\` has no row on blank and NULL. Add one (docs/open-points.md, "Blank and NULL"): what a blank or NULL parameter does, and whether a missing value comes back as NULL, ' ' or 0. Show it in your reply and submit the whole plan again.`;
+    if (!/NULL|빈 ?값|공백/i.test(open)) return `Rejected: \`${OPEN_POINTS}\` has no row on blank and NULL. Add one: what a blank or NULL parameter does, and what a missing value comes back as. Show it in your reply and submit the whole plan again.`;
     const tables = new Set(inputs.tables.map((t) => t.toLowerCase()));
     const known = [...(schemas.get(session)?.entries() ?? [])].filter(([k]) => k.startsWith(`${inputs.db_id}/`) && tables.has(k.slice(inputs.db_id.length + 1))).map(([, t]) => t);
     const codes = unsourcedCodes(note, session.request, known, sqlByKey(session.cwd, [...session.found]).map((r) => r.sql));
