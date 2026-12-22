@@ -141,10 +141,15 @@ describe("verify", () => {
     expect(text).toContain("통과 1, 오류 0, 확인 못 함 0");
   });
 
-  test("a pass without a note is taken, a fail without one is not", () => {
+  test("a pass without a note is taken; a fail without one goes back with what the plugin finds", () => {
+    const bad = "SELECT ord_no FROM od_tbt_ord WHERE 1=1 AND acnt_no = RTRIM(#{acntNo}))";
+    completeStage(SID, { stage: "generate", sql: bad });
+    explain(bad, { valid: false, db_error: 'syntax error at or near ")"' });
+    const out = completeStage(SID, { stage: "verify", result: "fail" });
+    expect(out).toContain("Back to generate");
+    expect(out).toContain("syntax error");
     completeStage(SID, { stage: "generate", sql: SQL });
     explain(SQL, { valid: true });
-    expect(completeStage(SID, { stage: "verify", result: "fail" })).toContain("needs a `note`");
     expect(completeStage(SID, { stage: "verify", result: "pass" })).toContain("Verification passed");
   });
 

@@ -158,6 +158,7 @@ const workflow = createSqlWorkflow({
       ? `${COMMAND_NAME}: do not read .fico/report. An earlier report answers another request, with criteria the user may never have confirmed. Follow only the SQL wiki (${SEARCH_TOOL}) and the schema.`
       : undefined,
   PASS_NOTE: "모델이 점검 내용을 따로 남기지 않음 (규칙, 스타일, DB 확인은 플러그인이 검사)",
+  FAIL_NOTE: "모델이 실패 이유를 남기지 않음",
 
   knownInputs(session, note, given) {
     const asked = searched.get(session);

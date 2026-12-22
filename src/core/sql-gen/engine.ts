@@ -88,6 +88,8 @@ export interface SqlWorkflowSpec {
   FLAT_INPUTS?: boolean;
   /** Recorded for a pass reported without a note; a command without it refuses such a pass. */
   PASS_NOTE?: string;
+  /** Recorded for a fail reported without a note, which then goes back to generate with what the plugin finds; a command without it refuses such a fail. */
+  FAIL_NOTE?: string;
   /** Problems of the submitted SQL when the model reports a pass; any sends it back to generate. */
   check(session: SqlSession): string[];
   /** A reason to refuse this tool call, judged by its arguments. */
@@ -301,7 +303,7 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
 
   function completeVerify(session: SqlSession, input: SqlStageInput): string {
     if (!input.result) return `Rejected: verify needs \`result\` ("pass" or "fail").`;
-    const note = input.note || (input.result === "pass" ? spec.PASS_NOTE : undefined);
+    const note = input.note || (input.result === "pass" ? spec.PASS_NOTE : spec.FAIL_NOTE);
     if (!note) return "Rejected: verify needs a `note` with the findings per rule.";
     if (input.result === "pass") {
       const refused = spec.verifyProblem?.(session);
@@ -309,14 +311,15 @@ export function createSqlWorkflow(spec: SqlWorkflowSpec) {
     }
     session.verifyNote = note;
 
-    const problems = input.result === "pass" ? spec.check(session) : [];
+    // A fail without its reasons still learns what the plugin sees: seen live, a model resent it again and again.
+    const problems = input.result === "pass" || !input.note ? spec.check(session) : [];
     if (input.result === "pass" && problems.length === 0) {
       session.verification = "passed";
       return advance(session, "report", ["Verification passed.", spec.passedText?.(session)].filter(Boolean).join("\n"));
     }
 
-    const detail = problems.length > 0 ? `The plugin found problems:\n${problems.join("\n")}` : input.note;
-    if (problems.length > 0) session.verifyNote = `${input.note}\n\n${detail}`;
+    const detail = problems.length > 0 ? `The plugin found problems:\n${problems.join("\n")}` : note;
+    if (problems.length > 0) session.verifyNote = `${note}\n\n${detail}`;
     session.rework += 1;
     if (session.rework > MAX_REWORK) {
       session.verification = "incomplete";
