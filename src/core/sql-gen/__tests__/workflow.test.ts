@@ -1,3 +1,4 @@
+import { SQL_WIKI_STEP } from "../../sql-wiki/consume";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -129,7 +130,7 @@ describe("plan gate", () => {
   test.each([
     ["db_id", { db_id: " " }],
     ["dbms", { dbms: "mysql" }],
-    ["tables", { tables: [] }],
+    ["tables", { tables: ["{table}"] }],
     ["query_types", { query_types: [] }],
     ["query_types", { query_types: ["merge"] }],
   ])("a bad %s is refused", (field, bad) => {
@@ -138,6 +139,20 @@ describe("plan gate", () => {
     expect(out).toContain("Rejected");
     expect(out).toContain(field);
     expect(getSession(SID)!.plan).toBeUndefined();
+  });
+
+  test("tables left out are the fetched ones; what the session cannot know is still asked", () => {
+    info("local", "emp,dept");
+    expect(submit({ ...INPUTS, tables: undefined })).toContain('tables=["emp","dept"]');
+    expect(getSession(SID)!.inputs!.tables).toEqual(["emp", "dept"]);
+  });
+
+  test("a call without inputs is refused for what the session does not know, not for the fetched tables", () => {
+    info("local", "emp");
+    const out = submit({});
+    expect(out).toContain("dbms");
+    expect(out).not.toContain("- tables");
+    expect(out).not.toContain("- db_id");
   });
 
   test("tools are refused while the plan waits; repeated calls request an abort", () => {
@@ -185,10 +200,10 @@ describe("generate and verify", () => {
     expect(getSession(SID)!.sql).toBe(GOOD_SQL);
   });
 
-  test("verify needs result and note", () => {
+  test("verify without result is a pass the plugin judges; a pass still needs a note here", () => {
     reachVerify();
-    expect(done({ stage: "verify", note: "x" })).toContain("result");
-    expect(done({ stage: "verify", result: "pass" })).toContain("note");
+    expect(done({ stage: "verify" })).toContain("note");
+    expect(done({ stage: "verify", note: "ok" })).toContain("Verification passed");
   });
 
   test("verify pass on good SQL moves to report", () => {
@@ -277,4 +292,8 @@ describe("report", () => {
     done({ stage: "report", note: "s" });
     expect(fs.readdirSync(cwd)).toEqual([".fico"]);
   });
+});
+
+test("the plan stage looks at the SQL wiki before writing", () => {
+  expect(STAGES.plan.steps).toContain(SQL_WIKI_STEP);
 });

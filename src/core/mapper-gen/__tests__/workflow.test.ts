@@ -1,3 +1,4 @@
+import { SQL_WIKI_STEP } from "../../sql-wiki/consume";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -265,4 +266,8 @@ describe("report", () => {
     expect(report).toContain("all rules ok");
     expect(getSession(SID)).toBeUndefined();
   });
+});
+
+test("the plan stage looks at the SQL wiki before writing", () => {
+  expect(STAGES.plan.steps).toContain(SQL_WIKI_STEP);
 });

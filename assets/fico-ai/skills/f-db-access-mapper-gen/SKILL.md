@@ -36,6 +36,7 @@ This skill does NOT write the SQL itself (use `f-sql-query-gen`), and does NOT w
    `{MethodName}` is the method name with its first letter in upper case (`selectOrders` → `SelectOrdersParameter`).
 4. Read fico-mcp `fico://databases` to find the database (`db_id`) and its type (`oracle` or `postgresql`). Then read `fico://databases/<db_id>/tables/<table>/info` for every table in the SQL and take the DTO field types from the columns. Never invent a column that is not in the SQL.
    - If fico-mcp is not connected, fails, or does not have the table, do not guess what is ambiguous. Ask the user in one message and END YOUR TURN: the database type when the SQL syntax and the module's `mapper/oracle`/`mapper/postgres` directories do not settle it, and the Java type of each column or bind you cannot tell. Continue with the answers.
+   - Then check the SQL wiki built by `/f-sql-wiki` (`sqlWiki.dir` in `.fico/config/fico_ai.json`, else `.fico/kb/sqls`): open `_tables/<table>.md` or grep the descriptions, read up to 3 documents, prefer `reference: "recommended"` and follow their style (never a `caution` or `status: deprecated` one). Use `dbms` = your database or `common`; say "DB 확인 필요" for `unknown`, "변환 필요" for another database's example. Columns come from the schema. No wiki → continue.
 5. In the module, find:
    - the base package and the Mapper interface: `{module}/src/main/java/{package path}/mapper/{Entity}Mapper.java`
    - the DTO directory: `{module}/src/main/java/{package path}/model/dto/` (never `model/vo`)

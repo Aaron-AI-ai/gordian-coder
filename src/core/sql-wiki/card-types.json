@@ -1,0 +1,276 @@
+{
+ "version": 1,
+ "types": [
+  {
+   "id": "call/ref-cursor",
+   "when": "프로시저 결과셋 조회",
+   "sql": "JDBCTYPE=CURSOR"
+  },
+  {
+   "id": "call/plsql-block",
+   "when": "PL/SQL 블록 실행",
+   "sql": "^(BEGIN|DECLARE)\\b"
+  },
+  {
+   "id": "call/procedure",
+   "when": "프로시저·함수 호출"
+  },
+  {
+   "id": "merge/bulk-upsert",
+   "when": "목록 upsert",
+   "sql": "<FOREACH"
+  },
+  {
+   "id": "merge/sync",
+   "when": "원천에 없는 행까지 정리",
+   "sql": "NOT MATCHED BY SOURCE|DELETE\\s+WHERE"
+  },
+  {
+   "id": "merge/upsert",
+   "when": "있으면 수정, 없으면 입력"
+  },
+  {
+   "id": "insert/upsert",
+   "when": "중복 키면 수정",
+   "sql": "ON CONFLICT[\\s\\S]*DO UPDATE"
+  },
+  {
+   "id": "insert/ignore-duplicate",
+   "when": "중복 무시 입력",
+   "sql": "DO NOTHING|IGNORE_ROW_ON_DUPKEY"
+  },
+  {
+   "id": "insert/multitable",
+   "when": "여러 테이블 분기 입력",
+   "sql": "INSERT\\s+(ALL|FIRST)"
+  },
+  {
+   "id": "insert/bulk",
+   "when": "여러 건 한 번에 입력",
+   "sql": "<FOREACH"
+  },
+  {
+   "id": "insert/move-rows",
+   "when": "삭제·수정 행 이관",
+   "sql": "^WITH[\\s\\S]*RETURNING"
+  },
+  {
+   "id": "insert/history-copy",
+   "when": "이력·백업 적재",
+   "sql": "INSERT\\s+INTO\\s+\\S*(_HIS|_HIST|_HISTORY|_LOG|_BACKUP|_BAK)\\b[\\s\\S]*SELECT"
+  },
+  {
+   "id": "insert/if-not-exists",
+   "when": "없을 때만 입력",
+   "sql": "NOT EXISTS"
+  },
+  {
+   "id": "insert/from-select",
+   "when": "조회 결과 일괄 적재",
+   "sql": "^(?![\\s\\S]*\\bVALUES\\b)[\\s\\S]*SELECT"
+  },
+  {
+   "id": "insert/generated-key",
+   "when": "채번하며 입력",
+   "sql": "<SELECTKEY|NEXTVAL|RETURNING"
+  },
+  {
+   "id": "insert/single",
+   "when": "단건 등록"
+  },
+  {
+   "id": "update/queue-claim",
+   "when": "작업 선점 갱신",
+   "sql": "SKIP LOCKED"
+  },
+  {
+   "id": "update/optimistic-lock",
+   "when": "동시 수정 충돌 감지",
+   "sql": "WHERE[\\s\\S]*\\b\\w*(VERSION|VER_NO)\\w*\\s*=\\s*#"
+  },
+  {
+   "id": "update/soft-delete",
+   "when": "논리 삭제",
+   "sql": "SET[\\s\\S]*\\b(DEL_YN|USE_YN|DELETED\\w*|DEL_FLAG)\\s*=",
+   "name": "^(delete|remove)"
+  },
+  {
+   "id": "update/history-close",
+   "when": "현재 이력 마감",
+   "sql": "SET[\\s\\S]*\\b(END_DT|END_DATE|VALID_TO)\\s*="
+  },
+  {
+   "id": "update/atomic-increment",
+   "when": "잔액·수량 증감",
+   "sql": "\\b(\\w+)\\s*=\\s*\\1\\s*[+-]"
+  },
+  {
+   "id": "update/bulk",
+   "when": "목록 일괄 수정",
+   "sql": "<FOREACH"
+  },
+  {
+   "id": "update/state-guard",
+   "when": "상태 조건부 변경",
+   "sql": "WHERE[\\s\\S]*\\b\\w*STAT(US)?(_CD|_CODE)?\\s*="
+  },
+  {
+   "id": "update/from-join",
+   "when": "다른 테이블 값으로 수정",
+   "sql": "SET(?:(?!\\bWHERE\\b)[\\s\\S])*(=\\s*\\(\\s*SELECT|\\bFROM\\b)"
+  },
+  {
+   "id": "update/dynamic-partial",
+   "when": "입력 항목만 수정",
+   "sql": "<SET\\b|<TRIM[^>]*SET|<IF\\b"
+  },
+  {
+   "id": "update/single",
+   "when": "키·조건 수정"
+  },
+  {
+   "id": "delete/chunked",
+   "when": "대량 삭제 분할",
+   "sql": "\\bLIMIT\\b|\\bROWNUM\\b|\\bCTID\\b"
+  },
+  {
+   "id": "delete/truncate",
+   "when": "전체 비우기",
+   "sql": "^TRUNCATE"
+  },
+  {
+   "id": "delete/by-subquery",
+   "when": "타 테이블 기준 삭제",
+   "sql": "\\bEXISTS\\b|IN\\s*\\(\\s*SELECT|\\bUSING\\b"
+  },
+  {
+   "id": "delete/bulk-keys",
+   "when": "키 목록 삭제",
+   "sql": "<FOREACH"
+  },
+  {
+   "id": "delete/all",
+   "when": "조건 없는 전체 삭제",
+   "sql": "^(?![\\s\\S]*(\\bWHERE\\b|<WHERE))"
+  },
+  {
+   "id": "delete/single",
+   "when": "키·조건 삭제"
+  },
+  {
+   "id": "select/queue-pickup",
+   "when": "대기 작업 선점",
+   "sql": "SKIP LOCKED"
+  },
+  {
+   "id": "select/lock-for-update",
+   "when": "행 잠금 조회",
+   "sql": "FOR\\s+(NO KEY )?(UPDATE|SHARE)"
+  },
+  {
+   "id": "select/sequence",
+   "when": "채번",
+   "sql": "(\\.NEXTVAL|NEXTVAL\\s*\\()"
+  },
+  {
+   "id": "select/max-plus-one",
+   "when": "MAX+1 채번",
+   "sql": "MAX\\([^)]*\\)[^,]{0,20}\\+\\s*1"
+  },
+  {
+   "id": "select/hierarchical",
+   "when": "계층 조회",
+   "sql": "CONNECT BY|WITH\\s+RECURSIVE"
+  },
+  {
+   "id": "select/flashback",
+   "when": "과거 시점 조회",
+   "sql": "AS OF (TIMESTAMP|SCN)"
+  },
+  {
+   "id": "select/latest-per-group",
+   "when": "그룹별 최신 1건",
+   "sql": "DISTINCT ON|KEEP\\s*\\(\\s*DENSE_RANK|=\\s*\\(\\s*SELECT\\s+MAX\\("
+  },
+  {
+   "id": "select/top-n-per-group",
+   "when": "그룹별 상위 N건",
+   "sql": "OVER\\s*\\(\\s*PARTITION BY[\\s\\S]*\\bRN\\w*\\s*(<=?|=)"
+  },
+  {
+   "id": "select/keyset-page",
+   "when": "마지막 키 이후 조회",
+   "sql": "(?=[\\s\\S]*(\\bLIMIT\\b|\\bROWNUM\\b|FETCH\\s+(FIRST|NEXT)|\\bOFFSET\\b|ROW_NUMBER))[\\s\\S]*[<>]=?\\s*#\\{\\s*(LAST|PREV|NEXT)"
+  },
+  {
+   "id": "select/offset-page",
+   "when": "페이지 목록",
+   "sql": "\\bLIMIT\\b|\\bROWNUM\\b|FETCH\\s+(FIRST|NEXT)|\\bOFFSET\\b|ROW_NUMBER|#\\{\\s*(OFFSET|PAGE\\w*|LIMIT|START\\w*ROW|END\\w*ROW)"
+  },
+  {
+   "id": "select/pivot",
+   "when": "행을 열로",
+   "sql": "\\bPIVOT\\b|\\bUNPIVOT\\b|FILTER\\s*\\(\\s*WHERE|(SUM|MAX)\\s*\\(\\s*(DECODE|CASE)"
+  },
+  {
+   "id": "select/subtotal",
+   "when": "소계·총계",
+   "sql": "ROLLUP|\\bCUBE\\b|GROUPING SETS"
+  },
+  {
+   "id": "select/analytic",
+   "when": "누계·순위·전후행",
+   "sql": "OVER\\s*\\("
+  },
+  {
+   "id": "select/full-text",
+   "when": "전문 검색",
+   "sql": "TO_TSVECTOR|TO_TSQUERY|\\bCONTAINS\\s*\\("
+  },
+  {
+   "id": "select/json",
+   "when": "JSON 속성 조회",
+   "sql": "->>|#>>|@>|JSONB_|JSON_VALUE|JSON_TABLE"
+  },
+  {
+   "id": "select/set-operation",
+   "when": "집합 연산",
+   "sql": "\\b(UNION|INTERSECT|EXCEPT|MINUS)\\b"
+  },
+  {
+   "id": "select/exists-check",
+   "when": "존재 여부 확인",
+   "sql": "^SELECT\\s+(CASE\\s+WHEN\\s+(EXISTS|COUNT)|EXISTS)|ROWNUM\\s*=\\s*1",
+   "name": "^(exists|has[A-Z]|is[A-Z])"
+  },
+  {
+   "id": "select/count",
+   "when": "건수",
+   "sql": "^SELECT\\s+COUNT\\s*\\("
+  },
+  {
+   "id": "select/aggregate",
+   "when": "집계",
+   "sql": "GROUP BY|\\b(SUM|AVG|MAX|MIN|LISTAGG|STRING_AGG)\\s*\\("
+  },
+  {
+   "id": "select/cte",
+   "when": "다단계 가공",
+   "sql": "^WITH\\b"
+  },
+  {
+   "id": "select/dynamic-search",
+   "when": "선택 조건 검색",
+   "sql": "<WHERE|<IF\\b|<CHOOSE"
+  },
+  {
+   "id": "select/join",
+   "when": "연관 테이블 조회",
+   "sql": "\\bJOIN\\b|\\bFROM\\s+\\w+(\\s+\\w+)?\\s*,"
+  },
+  {
+   "id": "select/single-table",
+   "when": "단순 조회"
+  }
+ ]
+}

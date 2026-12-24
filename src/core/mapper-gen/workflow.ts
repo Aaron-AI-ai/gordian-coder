@@ -12,6 +12,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { SQL_WIKI_STEP } from "../sql-wiki/consume";
 import { localFileStamp } from "../time";
 import { MAPPER_SKILL_NAME, MCP_SERVER } from "../pb-online/names";
 import { MAX_WAIT_CALLS, MISSING_TOP_DIRS_MESSAGE, SessionStore, awaitingReply, missingTopDirs, noteReply, takeAbort, planStage } from "../plan-gate";
@@ -42,6 +43,7 @@ export const STAGES: Record<MapperStageId, Stage> = {
       "Detect the query type (select_one, select_list, select_paging, insert, update, delete) and choose the method name by the skill's naming table.",
       `Read ${MCP_SERVER} \`fico://databases\` to find the database (db_id) and its dbms (oracle or postgresql). Then read \`fico://databases/{db_id}/tables/{table}/info\` for every table in the SQL and take the DTO field types from the columns. Never invent a column that is not in the SQL.`,
       `If ${MCP_SERVER} is not connected, fails, or does not have a table, do not guess what is ambiguous: ask the user in one message (the dbms when the SQL syntax and the module's mapper directories do not settle it, and the Java type of each column or bind you cannot tell) and END YOUR TURN. Continue with the user's answers.`,
+      SQL_WIKI_STEP,
       "In the module, find the base package, the Mapper interface under `mapper/`, the DTO directory `model/dto/`, and the Mapper XML under `src/main/resources/mapper/` for that database (never the other database's directory). An existing Mapper interface and XML get the new method and statement added; a missing one is created. DTO files must be new: if one exists, or the method name is already used, choose another name.",
       `Call ${STAGE_TOOL} with stage "plan", the plan as \`note\` (each file, new or modified), and \`inputs\` with every required field (module, query_type, method_name, mapper, package_path, dbms, and files: every file to create or modify). If the plugin rejects it for a missing field you cannot determine, ask the user and END YOUR TURN. Write the plan for the user in your reply before this call; once it is accepted, END YOUR TURN. Any further tool call while the plan waits is refused, and repeated calls stop the turn.`,
       `After the user approves, call ${STAGE_TOOL} with stage "plan" and user_approved=true. If they ask for changes, submit a new \`note\` and ask again.`,

@@ -23,6 +23,7 @@ This skill ONLY generates SQL queries. It does NOT generate DB Access Layer or M
 2. Ask the user (and END YOUR TURN) if the request names no database type or requirement.
 3. Read `fico://databases` from fico-mcp to get the `db_id` and `dbms` (`oracle` or `postgresql`).
 4. Get the table schema: `fico://databases/<db_id>/tables/<table1,table2>/info`. If it fails, tell the user the error and END YOUR TURN. Never invent columns.
+   - Then check the SQL wiki built by `/f-sql-wiki` (`sqlWiki.dir` in `.fico/config/fico_ai.json`, else `.fico/kb/sqls`): open `_tables/<table>.md` or grep the descriptions, read up to 3 documents, prefer `reference: "recommended"` and follow their style (never a `caution` or `status: deprecated` one). Use `dbms` = your database or `common`; say "DB 확인 필요" for `unknown`, "변환 필요" for another database's example. Columns come from the schema. No wiki → continue.
 5. Submit the plan: `note` = the plan, `inputs` = `db_id`, `dbms`, `tables`, `query_types` (`select`, `insert`, `update`, `delete`). The plugin refuses a plan with a table whose schema was not fetched successfully.
 6. After the user approves, submit again with `user_approved=true`.
 
