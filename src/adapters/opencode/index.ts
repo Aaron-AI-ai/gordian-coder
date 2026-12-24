@@ -156,7 +156,8 @@ const OpenCodeAdapter: Plugin = async (input) => {
       }
       const javaNote = javaEditGuard.after(hookInput.callID ?? "", hookInput.tool);
       if (javaNote) hookOutput.output = `${hookOutput.output}\n${javaNote}`;
-      const failureNote = failureGuard.take(hookInput.sessionID ?? "");
+      // An MCP result has no text `output` to append to: leave the note waiting for the next one.
+      const failureNote = typeof hookOutput.output === "string" ? failureGuard.take(hookInput.sessionID ?? "") : "";
       if (failureNote) hookOutput.output = `${hookOutput.output}\n${failureNote}`;
       const ruleNote = ruleGuard.after(hookInput.callID ?? "", hookInput.tool);
       if (ruleNote) hookOutput.output = `${hookOutput.output}\n${ruleNote}`;

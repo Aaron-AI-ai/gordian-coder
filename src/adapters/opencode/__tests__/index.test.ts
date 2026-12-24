@@ -349,3 +349,38 @@ describe("OpenCode write-time rule guard", () => {
     await expect(tryWrite(project(false), "System.out.println(1);", "w3")).resolves.toBeUndefined();
   });
 });
+
+describe("OpenCode repeated edit misses", () => {
+  const MISS = "Could not find oldString in the file. It must match exactly, including whitespace, indentation, and line endings.";
+  const missEvent = (sessionID: string) =>
+    ({
+      event: {
+        type: "message.part.updated",
+        properties: { part: { type: "tool", tool: "edit", sessionID, state: { status: "error", error: MISS } } },
+      },
+    }) as never;
+
+  async function threeMisses(hooks: Hooks, sessionID: string) {
+    for (let i = 0; i < 3; i++) await hooks.event!(missEvent(sessionID));
+  }
+
+  test("the edit after three misses is refused once, then goes through", async () => {
+    const hooks = await adapterHooks(gitRepo());
+    await threeMisses(hooks, "miss-1");
+    const call = (id: string) =>
+      hooks["tool.execute.before"]!({ sessionID: "miss-1", tool: "edit", callID: id }, { args: { filePath: "a.ts" } });
+    await expect(call("e1")).rejects.toThrow("read");
+    await expect(call("e2")).resolves.toBeUndefined();
+  });
+
+  test("a result without text output (an MCP tool) is left alone and keeps the note", async () => {
+    const hooks = await adapterHooks(gitRepo());
+    await threeMisses(hooks, "miss-2");
+    const mcp = { title: "mcp", metadata: {}, content: [{ text: "ok" }] } as { output?: string };
+    await hooks["tool.execute.after"]!({ sessionID: "miss-2", tool: "some_mcp_tool", callID: "m1" }, mcp as never);
+    expect(mcp.output).toBeUndefined();
+    const plain = { title: "read", output: "file text", metadata: {} };
+    await hooks["tool.execute.after"]!({ sessionID: "miss-2", tool: "read", callID: "m2" }, plain);
+    expect(plain.output).toContain("3 times");
+  });
+});
