@@ -10,6 +10,7 @@ import { createModules, type CommandBeforeHook } from "./modules";
 import { mergeSystemPrompts } from "./system-merge";
 import { createJavaEditGuard } from "../../core/java-edit-guard";
 import { createRuleGuard } from "../../core/rule-guard";
+import { createFailureGuard } from "../../core/failure-guard";
 import {
   recordCall,
   shouldSuppressRepeatOutput,
@@ -33,6 +34,7 @@ const OpenCodeAdapter: Plugin = async (input) => {
   const modules = createModules(input);
   const javaEditGuard = createJavaEditGuard(input.directory);
   const ruleGuard = createRuleGuard(input.directory);
+  const failureGuard = createFailureGuard();
 
   const moduleTools = Object.assign({}, ...modules.map((m) => m.tools));
   const moduleTransforms = modules
@@ -85,6 +87,14 @@ const OpenCodeAdapter: Plugin = async (input) => {
     event: async (hookInput) => {
       // Let feature modules react to raw events (e.g. review's idle watchdog).
       for (const ev of moduleEvents) await ev(hookInput);
+      // A failed edit throws, so tool.execute.after never runs for it: read the
+      // outcome from the event stream instead.
+      const ev = hookInput.event as { type?: string; properties?: { part?: { type?: string; tool?: string; sessionID?: string; state?: { status?: string; error?: string } } } };
+      const part = ev.type === "message.part.updated" ? ev.properties?.part : undefined;
+      if (part?.type === "tool" && part.tool && part.sessionID) {
+        if (part.state?.status === "error") failureGuard.fail(part.sessionID, part.tool, part.state.error ?? "");
+        else if (part.state?.status === "completed") failureGuard.ok(part.sessionID, part.tool);
+      }
     },
 
     // Hook: before tool execution
@@ -97,6 +107,8 @@ const OpenCodeAdapter: Plugin = async (input) => {
         if (budget.abort) await abortSession(sessionID);
         throw new Error(budget.message);
       }
+      const failureRefusal = failureGuard.gate(sessionID, hookInput.tool);
+      if (failureRefusal) throw new Error(failureRefusal);
       for (const gate of moduleToolGates) gate(hookInput.tool, sessionID, output.args as Record<string, unknown>);
       ruleGuard.before(sessionID, hookInput.callID ?? "", hookInput.tool, (output.args ?? {}) as Record<string, unknown>);
     },
@@ -141,6 +153,8 @@ const OpenCodeAdapter: Plugin = async (input) => {
       }
       const javaNote = javaEditGuard.after(hookInput.callID ?? "", hookInput.tool);
       if (javaNote) hookOutput.output = `${hookOutput.output}\n${javaNote}`;
+      const failureNote = failureGuard.take(hookInput.sessionID ?? "");
+      if (failureNote) hookOutput.output = `${hookOutput.output}\n${failureNote}`;
       const ruleNote = ruleGuard.after(hookInput.callID ?? "", hookInput.tool);
       if (ruleNote) hookOutput.output = `${hookOutput.output}\n${ruleNote}`;
       const budget = afterReviewToolCall(hookInput.sessionID ?? "", hookInput.tool);
